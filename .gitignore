@@ -94,6 +94,9 @@ _modules/
 
 /public/uploads/*
 !/public/uploads/.gitkeep
+!/public/uploads/hero-room-305.jpg
+!/public/uploads/menu/
+!/public/uploads/menu/*.jpg
 
 /vendor/
 node_modules/

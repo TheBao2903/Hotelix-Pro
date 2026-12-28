@@ -55,7 +55,10 @@ export function normalizeAssetPath(path: string): string {
     return path;
   }
   if (path.startsWith('/uploads/')) {
-    return window.location.pathname.includes('/client') ? `..${path}` : path;
+    if (typeof window !== 'undefined' && window.location.pathname.includes('/client')) {
+      return window.location.pathname.split('/client')[0] + path;
+    }
+    return path;
   }
   return path;
 }
