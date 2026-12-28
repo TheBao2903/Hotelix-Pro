@@ -30,6 +30,7 @@ import {
   MoreHorizontal,
   CreditCard,
   XCircle,
+  QrCode,
 } from 'lucide-react';
 import { adminApi } from '@/services/adminApi';
 import { useToast } from '@/context/ToastContext';
@@ -90,6 +91,30 @@ export const OperationsPage: React.FC = () => {
   const [cancelReason, setCancelReason] = useState('');
   const [busyRowId, setBusyRowId] = useState<number | null>(null);
   const [minuteTick, setMinuteTick] = useState(0);
+  const [redeemOpen, setRedeemOpen] = useState(false);
+  const [redeemCode, setRedeemCode] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [redeemResult, setRedeemResult] = useState<any>(null);
+
+  const handleRedeemPass = async () => {
+    if (!redeemCode.trim()) {
+      showToast('warning', 'Vui lòng quét hoặc nhập mã QR dịch vụ (E-Pass)');
+      return;
+    }
+    setRedeeming(true);
+    try {
+      const res = await adminApi.redeemServicePass(redeemCode.trim());
+      setRedeemResult(res);
+      setRedeemCode('');
+      showToast('success', `Đã soát mã QR dịch vụ ${res.requestCode} thành công`);
+      fetchRequests(false);
+      liveOps.refreshNow();
+    } catch (e) {
+      showToast('error', 'Soát mã QR thất bại', (e as Error).message);
+    } finally {
+      setRedeeming(false);
+    }
+  };
 
   useEffect(() => {
     const paramDept = searchParams.get('department');
@@ -506,6 +531,17 @@ export const OperationsPage: React.FC = () => {
         <h1 className="text-xl font-bold text-slate-900 dark:text-white m-0">Điều Phối Yêu Cầu</h1>
 
         <div className="flex items-center gap-2">
+          <Button
+            size="small"
+            type="primary"
+            icon={<QrCode className="w-3.5 h-3.5" aria-hidden="true" />}
+            onClick={() => {
+              setRedeemResult(null);
+              setRedeemOpen(true);
+            }}
+          >
+            Soát QR Dịch Vụ
+          </Button>
           <Button
             size="small"
             aria-label={soundActive ? 'Tắt chuông báo đơn mới' : 'Bật chuông báo đơn mới'}
@@ -1004,6 +1040,45 @@ export const OperationsPage: React.FC = () => {
               placeholder="VD: Khách đổi ý, hết nguyên liệu, trùng đơn…"
             />
           </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={redeemOpen}
+        onCancel={() => setRedeemOpen(false)}
+        title="Soát mã QR Dịch Vụ (E-Pass)"
+        okText="Xác nhận soát mã"
+        cancelText="Đóng"
+        confirmLoading={redeeming}
+        onOk={handleRedeemPass}
+      >
+        <div className="space-y-3 pt-1">
+          <p className="text-xs text-slate-600 dark:text-slate-300 m-0">
+            Quét mã QR E-Pass trên điện thoại khách vãng lai / khách lưu trú (hoặc nhập mã đơn) để xác nhận đã phục vụ và chống sử dụng 2 lần.
+          </p>
+          <Input
+            value={redeemCode}
+            onChange={(e) => setRedeemCode(e.target.value)}
+            onPressEnter={handleRedeemPass}
+            placeholder="Nhập hoặc quét mã htx_pass_... / HTXWK..."
+            allowClear
+          />
+          {redeemResult && (
+            <Descriptions size="small" bordered column={1}>
+              <Descriptions.Item label="Mã đơn">
+                <strong className="font-mono">{redeemResult.requestCode}</strong>
+              </Descriptions.Item>
+              <Descriptions.Item label="Vị trí & Khách">
+                {redeemResult.roomDisplayVi || redeemResult.roomNumber} · {redeemResult.guestName}
+              </Descriptions.Item>
+              <Descriptions.Item label="Tổng tiền">
+                <strong>{formatVnd(redeemResult.totalAmount)}</strong>
+              </Descriptions.Item>
+              <Descriptions.Item label="Trạng thái soát mã">
+                <Tag color="success">Đã soát & Hoàn tất lúc {formatDateTime(redeemResult.passRedeemedAt)}</Tag>
+              </Descriptions.Item>
+            </Descriptions>
+          )}
         </div>
       </Modal>
     </div>

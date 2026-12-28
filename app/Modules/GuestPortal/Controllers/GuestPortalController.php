@@ -104,4 +104,56 @@ class GuestPortalController extends BaseController
             return $this->respondError($e->getMessage(), 422);
         }
     }
+
+    public function createWalkInRequests(): ResponseInterface
+    {
+        $input = $this->getRequestPayload();
+        try {
+            $data = (new GuestPortalService())->createWalkInRequests($input);
+            return $this->respondSuccess($data, 'Đã tạo đơn dịch vụ thành công. Vui lòng thanh toán VietQR để nhận mã QR dịch vụ.', 201);
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 422);
+        }
+    }
+
+    public function confirmRequestPaymentDemo(string $codeOrPass): ResponseInterface
+    {
+        try {
+            $data = (new GuestPortalService())->confirmRequestPaymentDemo($codeOrPass);
+            return $this->respondSuccess($data, 'Đã xác nhận thanh toán VietQR và cấp mã QR dịch vụ.');
+        } catch (\DomainException $e) {
+            return $this->respondError($e->getMessage(), 403);
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 422);
+        }
+    }
+
+    public function servicePass(string $tokenOrCode): ResponseInterface
+    {
+        try {
+            $data = (new GuestPortalService())->getServicePass($tokenOrCode);
+            return $this->respondSuccess($data, 'Lấy thông tin mã QR dịch vụ thành công.');
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 404);
+        }
+    }
+
+    public function expressCheckout(): ResponseInterface
+    {
+        $input = $this->getRequestPayload();
+        $sessionToken = trim($this->request->getHeaderLine('X-Guest-Session'));
+        $qrToken = trim((string) ($input['qrToken'] ?? ''));
+        $demoSettle = !empty($input['demoSettleFolio']);
+        $service = new GuestPortalService();
+
+        try {
+            $ctx = $service->resolveGuestContext($sessionToken, $qrToken);
+            $data = $service->requestExpressCheckout($ctx, $demoSettle);
+            return $this->respondSuccess($data, 'Đã gửi yêu cầu chuẩn bị trả phòng đến Lễ tân.');
+        } catch (\DomainException $e) {
+            return $this->respondError($e->getMessage(), 401);
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 422);
+        }
+    }
 }

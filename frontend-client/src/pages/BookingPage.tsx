@@ -44,14 +44,16 @@ export const BookingPage: React.FC = () => {
     initialAddonParam > 0 ? { [initialAddonParam]: 1 } : {}
   );
 
-  const [guestName, setGuestName] = useState('');
-  const [guestPhone, setGuestPhone] = useState('');
-  const [guestEmail, setGuestEmail] = useState('');
+  const [guestName, setGuestName] = useState('Nguyễn Minh Anh');
+  const [guestPhone, setGuestPhone] = useState('0912345678');
+  const [guestEmail, setGuestEmail] = useState('minhanh@gmail.com');
+  const [guestIdNumber, setGuestIdNumber] = useState('079095012345');
   const [specialRequests, setSpecialRequests] = useState('');
   const [voucherCode, setVoucherCode] = useState('');
   const [appliedVoucher, setAppliedVoucher] = useState('');
   const [discountAmount, setDiscountAmount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<'vietqr_sepay' | 'pay_at_hotel'>('vietqr_sepay');
+  const [paymentPlan, setPaymentPlan] = useState<'full' | 'deposit'>('full');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -156,7 +158,12 @@ export const BookingPage: React.FC = () => {
   const subtotal = roomSubtotal + addonsSubtotal;
   const totalAmount = Math.max(0, subtotal - discountAmount);
   const depositPercent = selectedRoom?.depositPercent ?? 30;
-  const depositAmount = paymentMethod === 'vietqr_sepay' ? Math.round((totalAmount * depositPercent) / 100) : 0;
+  const depositAmount =
+    paymentMethod === 'vietqr_sepay'
+      ? paymentPlan === 'full'
+        ? totalAmount
+        : Math.round((totalAmount * depositPercent) / 100)
+      : 0;
 
   const updateAddonQty = (serviceId: number, delta: number) => {
     setAddonQtys((prev) => {
@@ -223,6 +230,9 @@ export const BookingPage: React.FC = () => {
         guestName: guestName.trim(),
         guestPhone: guestPhone.trim(),
         guestEmail: guestEmail.trim() || undefined,
+        guestIdNumber: guestIdNumber.trim() || undefined,
+        bookingSource: 'web',
+        paymentPlan: paymentMethod === 'vietqr_sepay' ? paymentPlan : 'deposit',
         specialRequests: specialRequests.trim() || undefined,
         preorderedServices: selectedAddonsList.map((a) => ({ serviceId: a.serviceId, quantity: a.quantity })),
         voucherCode: appliedVoucher || undefined,
@@ -491,27 +501,43 @@ export const BookingPage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="bk-email" className="block text-xs font-medium text-on-surface-muted mb-1.5">
-                  {t('common.email')}
-                </label>
-                <input
-                  id="bk-email"
-                  type="email"
-                  autoComplete="email"
-                  value={guestEmail}
-                  onChange={(e) => {
-                    setGuestEmail(e.target.value);
-                    setFieldErrors((p) => ({ ...p, guestEmail: '' }));
-                  }}
-                  aria-invalid={Boolean(fieldErrors.guestEmail)}
-                  className={`w-full rounded-md border bg-surface px-3.5 py-2.5 text-sm text-on-surface focus:border-primary ${
-                    fieldErrors.guestEmail ? 'border-red-500' : 'border-border-hairline'
-                  }`}
-                />
-                {fieldErrors.guestEmail && (
-                  <p role="alert" className="text-xs text-red-700 dark:text-red-400 mt-1">{fieldErrors.guestEmail}</p>
-                )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="bk-email" className="block text-xs font-medium text-on-surface-muted mb-1.5">
+                    {t('common.email')}
+                  </label>
+                  <input
+                    id="bk-email"
+                    type="email"
+                    autoComplete="email"
+                    value={guestEmail}
+                    onChange={(e) => {
+                      setGuestEmail(e.target.value);
+                      setFieldErrors((p) => ({ ...p, guestEmail: '' }));
+                    }}
+                    aria-invalid={Boolean(fieldErrors.guestEmail)}
+                    className={`w-full rounded-md border bg-surface px-3.5 py-2.5 text-sm text-on-surface focus:border-primary ${
+                      fieldErrors.guestEmail ? 'border-red-500' : 'border-border-hairline'
+                    }`}
+                  />
+                  {fieldErrors.guestEmail && (
+                    <p role="alert" className="text-xs text-red-700 dark:text-red-400 mt-1">{fieldErrors.guestEmail}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="bk-id-number" className="block text-xs font-medium text-on-surface-muted mb-1.5">
+                    {i18n.language.startsWith('en') ? 'National ID / Passport (for Self Check-in)' : 'Số CCCD / Hộ chiếu (Tự Check-in nhanh)'}
+                  </label>
+                  <input
+                    id="bk-id-number"
+                    type="text"
+                    value={guestIdNumber}
+                    onChange={(e) => setGuestIdNumber(e.target.value)}
+                    placeholder="079095012345"
+                    className="w-full rounded-md border border-border-hairline bg-surface px-3.5 py-2.5 text-sm font-mono text-on-surface focus:border-primary"
+                  />
+                </div>
               </div>
 
               <div>
@@ -652,7 +678,7 @@ export const BookingPage: React.FC = () => {
               <legend className="text-xs font-semibold text-on-surface mb-1">{t('booking.paymentMethod')}</legend>
               <label
                 className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-xs cursor-pointer transition-colors ${
-                  paymentMethod === 'vietqr_sepay'
+                  paymentMethod === 'vietqr_sepay' && paymentPlan === 'full'
                     ? 'border-primary bg-primary-tint/50'
                     : 'border-border-hairline bg-surface'
                 }`}
@@ -660,8 +686,42 @@ export const BookingPage: React.FC = () => {
                 <input
                   type="radio"
                   name="bkPayMethod"
-                  checked={paymentMethod === 'vietqr_sepay'}
-                  onChange={() => setPaymentMethod('vietqr_sepay')}
+                  checked={paymentMethod === 'vietqr_sepay' && paymentPlan === 'full'}
+                  onChange={() => {
+                    setPaymentMethod('vietqr_sepay');
+                    setPaymentPlan('full');
+                  }}
+                  className="accent-primary mt-0.5"
+                />
+                <div>
+                  <span className="font-semibold text-on-surface block">
+                    {i18n.language.startsWith('en')
+                      ? 'VietQR 100% — Instant Self Check-in QR Pass'
+                      : 'VietQR 100% — Nhận mã QR Tự Check-in không cần chờ quầy'}
+                  </span>
+                  <span className="text-on-surface-muted">
+                    {i18n.language.startsWith('en')
+                      ? 'Pay in full now, receive your QR Check-in pass immediately and unlock room on arrival.'
+                      : 'Thanh toán đủ để nhận ngay thẻ QR Check-in tự cấp số phòng & mã mở cửa khi tới khách sạn.'}
+                  </span>
+                </div>
+              </label>
+
+              <label
+                className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-xs cursor-pointer transition-colors ${
+                  paymentMethod === 'vietqr_sepay' && paymentPlan === 'deposit'
+                    ? 'border-primary bg-primary-tint/50'
+                    : 'border-border-hairline bg-surface'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="bkPayMethod"
+                  checked={paymentMethod === 'vietqr_sepay' && paymentPlan === 'deposit'}
+                  onChange={() => {
+                    setPaymentMethod('vietqr_sepay');
+                    setPaymentPlan('deposit');
+                  }}
                   className="accent-primary mt-0.5"
                 />
                 <div>

@@ -22,6 +22,8 @@ export interface HotelUtilities {
   hotlineZalo: string;
   requireRoomPin: boolean;
   depositPercent?: number;
+  demoPaymentEnabled?: boolean;
+  autoCheckinEnabled?: boolean;
 }
 
 export interface HeroSlide {
@@ -183,6 +185,79 @@ export interface HotelBootstrapData {
     qrToken: string;
     qrPath: string;
   } | null;
+  lobbyQr?: {
+    roomNumber: string;
+    displayNameVi: string;
+    displayNameEn: string;
+    qrToken: string;
+    qrPath: string;
+  } | null;
+  restaurantQr?: {
+    roomNumber: string;
+    displayNameVi: string;
+    displayNameEn: string;
+    qrToken: string;
+    qrPath: string;
+  } | null;
+  restaurantTables?: {
+    id: number;
+    roomNumber: string;
+    displayNameVi: string;
+    displayNameEn: string;
+    qrToken: string;
+    qrPath?: string;
+  }[];
+}
+
+export interface VacantRoomOption {
+  id: number;
+  roomNumber: string;
+  displayNameVi: string;
+  displayNameEn: string;
+  zoneNameVi: string;
+  zoneNameEn: string;
+  floorNumber: number;
+  roomTypeId: number;
+  roomTypeSlug: string;
+  roomTypeNameVi: string;
+  roomTypeNameEn: string;
+  areaSqm: number;
+  maxGuests: number;
+  bedTypeVi: string;
+  bedTypeEn: string;
+  viewVi: string;
+  viewEn: string;
+  basePrice: number;
+  totalAmount: number;
+  nights: number;
+  amenities: string[];
+  images: string[];
+  descriptionVi: string;
+  descriptionEn: string;
+}
+
+export interface StayCredentials {
+  stayId: number;
+  status?: string;
+  roomId?: number;
+  roomNumber: string;
+  roomDisplayVi: string;
+  roomDisplayEn: string;
+  floorNameVi: string;
+  floorNameEn: string;
+  pinCode: string;
+  doorPin: string;
+  qrToken: string;
+  qrPath: string;
+  hotelSlug?: string;
+  guestName?: string;
+  guestIdNumber?: string;
+  guestIdVerified?: boolean;
+  sessionToken?: string;
+  expiresAt?: string;
+  checkInAt?: string;
+  expectedCheckOutAt?: string;
+  checkoutRequestedAt?: string | null;
 }
 
 export interface PreorderedServiceLine {
@@ -205,6 +280,13 @@ export interface ReservationDetail {
   guestName: string;
   guestPhone: string;
   guestEmail: string;
+  guestIdNumber?: string;
+  guestIdVerified?: boolean;
+  checkinQrToken?: string;
+  bookingSource?: 'web' | 'kiosk_qr' | 'front_desk';
+  paymentPlan?: 'deposit' | 'full';
+  holdExpiresAt?: string | null;
+  stayCredentials?: StayCredentials | null;
   guestsCount: number;
   checkInDate: string;
   checkOutDate: string;
@@ -235,7 +317,7 @@ export interface GuestRoomInfo {
   roomNumber: string;
   displayNameVi: string;
   displayNameEn: string;
-  locationType: 'room' | 'common_area';
+  locationType: 'room' | 'common_area' | 'restaurant_table';
   zoneNameVi: string;
   zoneNameEn: string;
   floorNumber: number;
@@ -249,8 +331,14 @@ export interface GuestStayInfo {
   isCheckedIn: boolean;
   isVerified: boolean;
   stayId: number | null;
+  roomNumber?: string | null;
+  roomQrToken?: string | null;
   guestName: string | null;
+  doorPin?: string | null;
+  pinCode?: string | null;
+  guestIdVerified?: boolean;
   expectedCheckOutAt: string | null;
+  checkoutRequestedAt?: string | null;
   folioTotal: number;
   folioPaid: number;
   folioBalance: number;
@@ -258,9 +346,17 @@ export interface GuestStayInfo {
 
 export interface GuestQrBootstrap {
   hotel: HotelProfile;
+  portalMode?: 'lobby_hub' | 'restaurant_hub' | 'room_app';
   utilities: HotelUtilities;
   room: GuestRoomInfo;
   stay: GuestStayInfo;
+  restaurantTables?: {
+    id: number;
+    roomNumber: string;
+    displayNameVi: string;
+    displayNameEn: string;
+    qrToken: string;
+  }[];
   categories: ServiceCategory[];
   services: ServiceItem[];
   vouchers: VoucherItem[];
@@ -283,10 +379,17 @@ export interface GuestServiceRequest {
   id: number;
   requestCode: string;
   roomNumber: string;
+  roomDisplayVi?: string;
+  roomDisplayEn?: string;
   departmentCode: string;
   requestType: string;
   status: 'pending' | 'accepted' | 'in_progress' | 'completed' | 'cancelled';
   scheduledAt: string | null;
+  guestName?: string;
+  guestPhone?: string;
+  isWalkIn?: boolean;
+  passQrToken?: string | null;
+  passRedeemedAt?: string | null;
   guestNote: string;
   staffNote: string;
   paymentMethod: 'free' | 'charge_to_room' | 'vietqr_sepay' | 'cash';

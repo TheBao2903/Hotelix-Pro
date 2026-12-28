@@ -27,6 +27,8 @@ import {
   Copy,
   HelpCircle,
   Printer,
+  QrCode,
+  ShieldCheck,
 } from 'lucide-react';
 import { adminApi } from '@/services/adminApi';
 import { useToast } from '@/context/ToastContext';
@@ -88,6 +90,38 @@ export const ReservationsPage: React.FC = () => {
   const [checkingIn, setCheckingIn] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [handoff, setHandoff] = useState<CredentialHandoffData | null>(null);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanCode, setScanCode] = useState('');
+  const [scanCccd, setScanCccd] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [scanResult, setScanResult] = useState<any>(null);
+
+  const handleRunScan = async (autoCheckIn = false) => {
+    if (!scanCode.trim() && !scanCccd.trim()) {
+      showToast('warning', 'Vui lòng nhập hoặc quét mã QR Check-in hoặc chuỗi QR CCCD');
+      return;
+    }
+    setScanning(true);
+    try {
+      const res = await adminApi.scanReservationQr({
+        code: scanCode.trim(),
+        cccdQr: scanCccd.trim(),
+        autoCheckIn,
+      });
+      setScanResult(res);
+      if (autoCheckIn && res.checkInResult) {
+        showToast('success', `Đã đối chiếu CCCD & Check-in Phòng ${res.checkInResult.roomNumber}`);
+        load();
+      } else if (res.parsedCccd && res.reservation) {
+        showToast('success', 'Đã quét & xác thực CCCD gắn chip vào hồ sơ lưu trú');
+        load();
+      }
+    } catch (e) {
+      showToast('error', 'Quét kiểm tra thất bại', (e as Error).message);
+    } finally {
+      setScanning(false);
+    }
+  };
 
   useEffect(() => {
     const q = searchParams.get('q');
@@ -451,11 +485,23 @@ export const ReservationsPage: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-bold text-slate-900 dark:text-white m-0">Đặt Phòng</h1>
-        <Popover content={sopContent} title="Quy trình xử lý đơn" trigger="click" placement="bottomRight">
-          <Button size="small" icon={<HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />}>
-            Hướng dẫn
+        <Space wrap>
+          <Button
+            type="primary"
+            icon={<QrCode className="w-3.5 h-3.5" aria-hidden="true" />}
+            onClick={() => {
+              setScanResult(null);
+              setScanOpen(true);
+            }}
+          >
+            Quét QR Check-in / CCCD
           </Button>
-        </Popover>
+          <Popover content={sopContent} title="Quy trình xử lý đơn" trigger="click" placement="bottomRight">
+            <Button size="small" icon={<HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />}>
+              Hướng dẫn
+            </Button>
+          </Popover>
+        </Space>
       </div>
 
       <Row gutter={[14, 14]}>
@@ -832,6 +878,116 @@ export const ReservationsPage: React.FC = () => {
       </Modal>
 
       <CredentialHandoffModal data={handoff} onClose={() => setHandoff(null)} />
+
+      <Modal
+        open={scanOpen}
+        onCancel={() => setScanOpen(false)}
+        title="Quét QR Check-in & Đối chiếu CCCD gắn chip"
+        width={620}
+        footer={null}
+      >
+        <div className="space-y-4 pt-2">
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Mã QR Check-in / Mã đặt phòng (quét từ máy quét QR hoặc dán link)
+            </label>
+            <Input
+              value={scanCode}
+              onChange={(e) => setScanCode(e.target.value)}
+              placeholder="VD: HTX26122603 hoặc htx_ci_..."
+              allowClear
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Chuỗi QR trên mặt trước CCCD gắn chip VN (hoặc nhập số CCCD)
+              </label>
+              <Button
+                size="small"
+                type="link"
+                onClick={() =>
+                  setScanCccd('079095012345|272123456|PHAM DUC ANH|15051995|Nam|Phuong 10, Da Lat, Lam Dong|10052022')
+                }
+              >
+                Điền mẫu QR CCCD Demo
+              </Button>
+            </div>
+            <Input.TextArea
+              rows={2}
+              value={scanCccd}
+              onChange={(e) => setScanCccd(e.target.value)}
+              placeholder="079095012345|...|HO TEN|DDMMYYYY|GioiTinh|DiaChi|NgayCap"
+            />
+          </div>
+
+          <Space wrap>
+            <Button type="primary" loading={scanning} icon={<ShieldCheck className="w-3.5 h-3.5" />} onClick={() => handleRunScan(false)}>
+              Tra cứu & Xác thực CCCD
+            </Button>
+            <Button loading={scanning} icon={<KeyRound className="w-3.5 h-3.5" />} onClick={() => handleRunScan(true)}>
+              Xác thực CCCD & Tự động Check-in
+            </Button>
+          </Space>
+
+          {scanResult && (
+            <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-700">
+              {scanResult.parsedCccd && (
+                <Descriptions size="small" bordered column={2} title="Thông tin bóc tách từ QR CCCD">
+                  <Descriptions.Item label="Số CCCD">
+                    <span className="font-mono font-semibold">{scanResult.parsedCccd.idNumber}</span>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Họ tên">
+                    {scanResult.parsedCccd.fullName || '—'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Ngày sinh">
+                    {scanResult.parsedCccd.dateOfBirth || '—'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Giới tính">
+                    {scanResult.parsedCccd.gender || '—'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Địa chỉ thường trú" span={2}>
+                    {scanResult.parsedCccd.address || '—'}
+                  </Descriptions.Item>
+                </Descriptions>
+              )}
+
+              {scanResult.reservation && (
+                <Descriptions size="small" bordered column={2} title="Thông tin đơn đặt phòng">
+                  <Descriptions.Item label="Mã đặt phòng">
+                    <span className="font-mono font-semibold">{scanResult.reservation.bookingCode}</span>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Trạng thái">
+                    <Tag color={RES_STATUS[scanResult.reservation.status]?.color || 'default'}>
+                      {RES_STATUS[scanResult.reservation.status]?.label || scanResult.reservation.status}
+                    </Tag>
+                  </Descriptions.Item>
+                  <Descriptions.Item label="Khách hàng">{scanResult.reservation.guestName}</Descriptions.Item>
+                  <Descriptions.Item label="CCCD lưu trữ">
+                    <Space size={4}>
+                      <span className="font-mono">{scanResult.reservation.guestIdNumber || 'Chưa khai báo'}</span>
+                      {scanResult.reservation.guestIdVerified && <Tag color="success">Đã đối chiếu</Tag>}
+                    </Space>
+                  </Descriptions.Item>
+                  {scanResult.stay && (
+                    <>
+                      <Descriptions.Item label="Số phòng">
+                        <strong>Phòng {scanResult.stay.roomNumber}</strong>
+                      </Descriptions.Item>
+                      <Descriptions.Item label="PIN Cửa / PIN App">
+                        <span className="font-mono font-bold text-indigo-600">
+                          {scanResult.stay.doorPin} / {scanResult.stay.pinCode}
+                        </span>
+                      </Descriptions.Item>
+                    </>
+                  )}
+                </Descriptions>
+              )}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 };

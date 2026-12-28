@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { QrCode, Search, ArrowRight, Wifi, UtensilsCrossed, Sparkles, BedDouble } from 'lucide-react';
+import { QrCode, Search, ArrowRight, Wifi, UtensilsCrossed, Sparkles, BedDouble, Zap, KeyRound, Smartphone } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useHotel } from '@/context/HotelContext';
 import { useGuestSession } from '@/context/GuestSessionContext';
 import { useToast } from '@/context/ToastContext';
 import { hotelService } from '@/services/hotelService';
 import { formatVnd, pickLocalized } from '@/i18n/localize';
 import { formatDisplayDate } from '@/utils/date';
+import { buildClientHashUrl } from '@/utils/qrUrl';
 import { PinInput } from '@/components/common/PinInput';
 import type { ReservationDetail } from '@/types/hotel';
 
@@ -24,7 +26,7 @@ export const QrAccessPage: React.FC = () => {
   const [verifying, setVerifying] = useState(false);
   const [stayError, setStayError] = useState('');
 
-  const [lookupInput, setLookupInput] = useState('');
+  const [lookupInput, setLookupInput] = useState('HTX26122603');
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupResult, setLookupResult] = useState<ReservationDetail | null>(null);
 
@@ -79,9 +81,71 @@ export const QrAccessPage: React.FC = () => {
   };
 
   const demoQrPath = data?.demoRoom?.qrPath || '/h/hotelix/q/htx_dl_305_deluxe';
+  const lobbyQrPath = data?.lobbyQr?.qrPath || '/h/hotelix/q/htx_dl_lobby_qr01';
+  const tableQrPath = data?.restaurantTables?.[0]?.qrPath || '/h/hotelix/q/htx_dl_table_01';
+  const isEn = i18n.language.startsWith('en');
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-8 lg:px-14 py-12 animate-step">
+    <div className="max-w-6xl mx-auto px-4 sm:px-8 lg:px-14 py-12 space-y-8 animate-step">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Link
+          to="/walk-in"
+          className="rounded-2xl bg-primary text-white p-5 flex items-start justify-between gap-3 hover:bg-primary-hover transition-colors"
+        >
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-accent">
+              <Zap className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Walk-in Kiosk' : 'Tại quầy 1 chạm'}</span>
+            </span>
+            <p className="font-display text-lg font-semibold">
+              {isEn ? 'Book Vacant Room Now' : 'Đặt phòng trống tại quầy'}
+            </p>
+            <p className="text-xs text-white/80 leading-relaxed">
+              {isEn ? 'Pick room, pay VietQR & get Door PIN instantly.' : 'Chọn phòng sạch, trả VietQR & nhận PIN mở cửa ngay.'}
+            </p>
+          </div>
+          <ArrowRight className="w-5 h-5 text-accent shrink-0 mt-1" />
+        </Link>
+
+        <Link
+          to="/checkin"
+          className="rounded-2xl bg-surface-card border border-accent/70 p-5 flex items-start justify-between gap-3 hover:border-primary/50 transition-colors"
+        >
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-accent-ink">
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Online Guest' : 'Khách đặt online'}</span>
+            </span>
+            <p className="font-display text-lg font-semibold text-on-surface">
+              {isEn ? 'Self Check-in with QR' : 'Tự Check-in bằng QR'}
+            </p>
+            <p className="text-xs text-on-surface-muted leading-relaxed">
+              {isEn ? 'Already booked online? Unlock your room in seconds.' : 'Nhập mã đặt phòng hoặc quét QR để nhận số phòng & PIN.'}
+            </p>
+          </div>
+          <ArrowRight className="w-5 h-5 text-primary shrink-0 mt-1" />
+        </Link>
+
+        <Link
+          to={lobbyQrPath}
+          className="rounded-2xl bg-surface-card border border-border-hairline p-5 flex items-start justify-between gap-3 hover:border-primary/50 transition-colors"
+        >
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-primary">
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Mobile Super-App' : 'Khách vãng lai & Lưu trú'}</span>
+            </span>
+            <p className="font-display text-lg font-semibold text-on-surface">
+              {isEn ? 'QR Mobile Service Hub' : 'Mở Mobile Hub Dịch Vụ'}
+            </p>
+            <p className="text-xs text-on-surface-muted leading-relaxed">
+              {isEn ? 'Order restaurant dining, spa & utilities with 1 scan.' : 'Gọi món nhà hàng, đặt Spa, thanh toán VietQR 1 chạm.'}
+            </p>
+          </div>
+          <ArrowRight className="w-5 h-5 text-primary shrink-0 mt-1" />
+        </Link>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
         <div className="lg:col-span-7 rounded-2xl bg-surface-card border border-border-hairline p-6 sm:p-8 flex flex-col justify-between gap-6">
           <div className="space-y-6">
@@ -142,6 +206,29 @@ export const QrAccessPage: React.FC = () => {
                       labelPrefix={t('qrAccess.pinLabel')}
                       idPrefix="qr-access-pin"
                     />
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                      <span className="text-[11px] text-on-surface-muted">
+                        {isEn ? 'Demo rooms:' : 'Chọn nhanh phòng demo:'}
+                      </span>
+                      {[
+                        { r: '305', p: '4829' },
+                        { r: '401', p: '8416' },
+                        { r: '102', p: '1942' },
+                      ].map((demo) => (
+                        <button
+                          key={demo.r}
+                          type="button"
+                          onClick={() => {
+                            setRoomNumber(demo.r);
+                            setPinCode(demo.p);
+                            setStayError('');
+                          }}
+                          className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-primary-tint text-primary font-semibold hover:bg-primary hover:text-white transition-colors"
+                        >
+                          P.{demo.r} · {demo.p}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -291,6 +378,70 @@ export const QrAccessPage: React.FC = () => {
           </Link>
         </div>
       </div>
+
+      <section className="rounded-2xl bg-surface-card border border-border-hairline p-6 sm:p-8 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xl font-semibold text-on-surface">
+              {isEn ? 'Scan Real QR Codes with Your Phone Camera' : 'Quét thử trực tiếp bằng camera điện thoại'}
+            </h2>
+            <p className="text-xs text-on-surface-muted mt-1">
+              {isEn
+                ? 'Every QR code below opens the live mobile self-service interface on your phone immediately.'
+                : 'Đưa camera điện thoại quét trực tiếp bất kỳ mã QR nào dưới đây để trải nghiệm luồng tự động trên di động.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+          {[
+            {
+              title: isEn ? 'Lobby Kiosk QR' : 'QR Sảnh & Quầy Tự Phục Vụ',
+              desc: isEn ? 'Walk-in room booking, Self Check-in & Hotel Hub' : 'Đặt phòng trống 1 chạm, Tự Check-in & tất cả dịch vụ',
+              path: lobbyQrPath,
+              badge: 'LOBBY',
+            },
+            {
+              title: isEn ? 'Restaurant Table 01 QR' : 'QR Bàn Nhà Hàng 01',
+              desc: isEn ? 'Walk-in diners order food & pay VietQR without check-in' : 'Khách vãng lai gọi món & trả VietQR ngay tại bàn',
+              path: tableQrPath,
+              badge: 'BÀN T01',
+            },
+            {
+              title: isEn ? 'In-Room 305 QR' : 'QR Trong Phòng 305',
+              desc: isEn ? 'In-house guests order room service & amenities' : 'Khách lưu trú gọi dịch vụ, xem công nợ & trả phòng',
+              path: demoQrPath,
+              badge: 'PHÒNG 305',
+            },
+          ].map((card) => {
+            const fullUrl = buildClientHashUrl(card.path);
+            return (
+              <div
+                key={card.badge}
+                className="rounded-xl border border-border-hairline bg-surface p-4 flex flex-col items-center text-center gap-3"
+              >
+                <span className="text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-primary-tint text-primary">
+                  {card.badge}
+                </span>
+                <div className="rounded-xl bg-white p-2.5 border border-border-hairline shadow-sm">
+                  <QRCodeSVG value={fullUrl} size={148} level="M" fgColor="#1B3B32" bgColor="#FFFFFF" />
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-on-surface">{card.title}</p>
+                  <p className="text-xs text-on-surface-muted leading-snug">{card.desc}</p>
+                </div>
+                <Link
+                  to={card.path}
+                  className="w-full py-2 rounded-lg border border-primary/35 text-primary text-xs font-semibold hover:bg-primary hover:text-white transition-colors inline-flex items-center justify-center gap-1"
+                >
+                  <span>{isEn ? 'Open Demo' : 'Mở trải nghiệm ngay'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 };

@@ -5,6 +5,11 @@ $routes->group('api/v1/public/room-types', ['namespace' => 'App\Modules\Room\Con
     $routes->get('(:segment)', 'RoomController::publicRoomTypeDetail/$1');
 });
 
+$routes->group('api/v1/public/rooms', ['namespace' => 'App\Modules\Room\Controllers'], static function ($routes) {
+    $routes->get('', 'RoomController::publicRoomTypes');
+    $routes->get('(:segment)', 'RoomController::publicRoomTypeDetail/$1');
+});
+
 $routes->group('api/v1/admin/room-types', ['namespace' => 'App\Modules\Room\Controllers', 'filter' => 'adminauth:perm_content,perm_rooms'], static function ($routes) {
     $routes->get('', 'RoomController::adminRoomTypes');
     $routes->post('', 'RoomController::saveRoomType', ['filter' => 'adminauth:perm_content']);

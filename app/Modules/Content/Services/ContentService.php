@@ -40,6 +40,26 @@ class ContentService extends BaseService
             ->get()
             ->getRowArray();
 
+        $lobbyRoom = $this->db->table('hotel_rooms')
+            ->where('hotel_id', $hotelId)
+            ->where('room_number', 'LOBBY')
+            ->get()
+            ->getRowArray();
+
+        $restaurantRoom = $this->db->table('hotel_rooms')
+            ->where('hotel_id', $hotelId)
+            ->where('room_number', 'RESTAURANT')
+            ->get()
+            ->getRowArray();
+
+        $tableRows = $this->db->table('hotel_rooms')
+            ->where('hotel_id', $hotelId)
+            ->where('location_type', 'restaurant_table')
+            ->where('is_active', 1)
+            ->orderBy('room_number', 'ASC')
+            ->get()
+            ->getResultArray();
+
         return [
             'hotel' => $hotel,
             'siteProfile' => $siteItems[0]['data'] ?? [],
@@ -52,6 +72,8 @@ class ContentService extends BaseService
                 'hotlineZalo' => $settings['hotline_zalo'] ?? ($hotel['phone'] ?? ''),
                 'requireRoomPin' => (bool) ($settings['require_room_pin'] ?? true),
                 'depositPercent' => (int) ($settings['deposit_percent'] ?? 30),
+                'demoPaymentEnabled' => filter_var($settings['demo_payment_enabled'] ?? 'true', FILTER_VALIDATE_BOOLEAN),
+                'autoCheckinEnabled' => filter_var($settings['auto_checkin_enabled'] ?? 'true', FILTER_VALIDATE_BOOLEAN),
             ],
             'heroSlides' => $heroSlides,
             'roomTypes' => $roomTypes,
@@ -65,6 +87,28 @@ class ContentService extends BaseService
                 'qrToken' => $demoRoom['qr_token'],
                 'qrPath' => "/h/{$hotel['slug']}/q/{$demoRoom['qr_token']}",
             ] : null,
+            'lobbyQr' => $lobbyRoom ? [
+                'roomNumber' => $lobbyRoom['room_number'],
+                'displayNameVi' => $lobbyRoom['display_name_vi'],
+                'displayNameEn' => $lobbyRoom['display_name_en'],
+                'qrToken' => $lobbyRoom['qr_token'],
+                'qrPath' => "/h/{$hotel['slug']}/q/{$lobbyRoom['qr_token']}",
+            ] : null,
+            'restaurantQr' => $restaurantRoom ? [
+                'roomNumber' => $restaurantRoom['room_number'],
+                'displayNameVi' => $restaurantRoom['display_name_vi'],
+                'displayNameEn' => $restaurantRoom['display_name_en'],
+                'qrToken' => $restaurantRoom['qr_token'],
+                'qrPath' => "/h/{$hotel['slug']}/q/{$restaurantRoom['qr_token']}",
+            ] : null,
+            'restaurantTables' => array_map(static fn (array $tb) => [
+                'id' => (int) $tb['id'],
+                'roomNumber' => $tb['room_number'],
+                'displayNameVi' => $tb['display_name_vi'],
+                'displayNameEn' => $tb['display_name_en'],
+                'qrToken' => $tb['qr_token'],
+                'qrPath' => "/h/{$hotel['slug']}/q/{$tb['qr_token']}",
+            ], $tableRows),
         ];
     }
 

@@ -37,22 +37,64 @@ class GuestPortalService extends BaseService
         $settings = $tenantService->getSettingsMap($hotelId, false);
         $requirePin = (bool) ($settings['require_room_pin'] ?? true);
 
-        $activeStay = $this->db->table('room_stays')
-            ->where('hotel_id', $hotelId)
-            ->where('room_id', (int) $room['id'])
-            ->where('status', 'active')
-            ->orderBy('id', 'DESC')
-            ->get()
-            ->getRowArray();
-
+        $activeStay = null;
+        $stayRoomRow = null;
         $isVerified = false;
-        if ($activeStay) {
-            if (!$requirePin) {
+
+        if ($room['location_type'] === 'room') {
+            $activeStay = $this->db->table('room_stays')
+                ->where('hotel_id', $hotelId)
+                ->where('room_id', (int) $room['id'])
+                ->where('status', 'active')
+                ->orderBy('id', 'DESC')
+                ->get()
+                ->getRowArray();
+
+            if ($activeStay) {
+                $stayRoomRow = $room;
+                if (!$requirePin) {
+                    $isVerified = true;
+                } elseif ($sessionToken !== '') {
+                    $isVerified = $this->verifySessionForStay($hotelId, (int) $activeStay['id'], $sessionToken);
+                }
+            }
+        } elseif ($sessionToken !== '' && preg_match('/^[a-f0-9]{64}$/D', $sessionToken)) {
+            $gs = $this->db->table('guest_sessions gs')
+                ->select('s.*, r.room_number AS stay_room_number, r.qr_token AS stay_qr_token, r.display_name_vi AS stay_room_name_vi, r.display_name_en AS stay_room_name_en')
+                ->join('room_stays s', 's.id = gs.stay_id')
+                ->join('hotel_rooms r', 'r.id = gs.room_id')
+                ->where('gs.hotel_id', $hotelId)
+                ->where('gs.token_hash', hash('sha256', $sessionToken))
+                ->where('gs.expires_at >', gmdate('Y-m-d H:i:s'))
+                ->where('s.status', 'active')
+                ->get()
+                ->getRowArray();
+            if ($gs) {
+                $activeStay = $gs;
+                $stayRoomRow = [
+                    'room_number' => $gs['stay_room_number'],
+                    'qr_token' => $gs['stay_qr_token'],
+                    'display_name_vi' => $gs['stay_room_name_vi'],
+                    'display_name_en' => $gs['stay_room_name_en'],
+                ];
                 $isVerified = true;
-            } elseif ($sessionToken !== '') {
-                $isVerified = $this->verifySessionForStay($hotelId, (int) $activeStay['id'], $sessionToken);
             }
         }
+
+        $portalMode = 'room_app';
+        if ($room['location_type'] === 'restaurant_table' || $room['room_number'] === 'RESTAURANT') {
+            $portalMode = 'restaurant_hub';
+        } elseif ($room['location_type'] === 'common_area') {
+            $portalMode = 'lobby_hub';
+        }
+
+        $tableRows = $this->db->table('hotel_rooms')
+            ->where('hotel_id', $hotelId)
+            ->where('location_type', 'restaurant_table')
+            ->where('is_active', 1)
+            ->orderBy('room_number', 'ASC')
+            ->get()
+            ->getResultArray();
 
         $catalogService = new ServiceCatalogService($this->db);
         $categories = $catalogService->listCategories($hotelId, true);
@@ -77,6 +119,7 @@ class GuestPortalService extends BaseService
 
         return [
             'hotel' => $hotel,
+            'portalMode' => $portalMode,
             'utilities' => [
                 'wifiSsid' => $settings['wifi_ssid'] ?? '',
                 'wifiPassword' => $settings['wifi_password'] ?? '',
@@ -85,6 +128,8 @@ class GuestPortalService extends BaseService
                 'checkOutTime' => $settings['checkout_time'] ?? '12:00',
                 'hotlineZalo' => $settings['hotline_zalo'] ?? ($hotel['phone'] ?? ''),
                 'requireRoomPin' => $requirePin,
+                'demoPaymentEnabled' => filter_var($settings['demo_payment_enabled'] ?? 'true', FILTER_VALIDATE_BOOLEAN),
+                'autoCheckinEnabled' => filter_var($settings['auto_checkin_enabled'] ?? 'true', FILTER_VALIDATE_BOOLEAN),
             ],
             'room' => [
                 'id' => (int) $room['id'],
@@ -104,8 +149,14 @@ class GuestPortalService extends BaseService
                 'isCheckedIn' => true,
                 'isVerified' => $isVerified,
                 'stayId' => $isVerified ? (int) $activeStay['id'] : null,
+                'roomNumber' => $isVerified ? ($stayRoomRow['room_number'] ?? $room['room_number']) : null,
+                'roomQrToken' => $isVerified ? ($stayRoomRow['qr_token'] ?? $room['qr_token']) : null,
                 'guestName' => $isVerified ? $activeStay['guest_name'] : null,
+                'doorPin' => $isVerified ? ($activeStay['door_pin'] ?? null) : null,
+                'pinCode' => $isVerified ? ($activeStay['pin_code'] ?? null) : null,
+                'guestIdVerified' => $isVerified ? !empty($activeStay['guest_id_verified']) : false,
                 'expectedCheckOutAt' => $isVerified ? $activeStay['expected_check_out_at'] : null,
+                'checkoutRequestedAt' => $isVerified ? ($activeStay['checkout_requested_at'] ?? null) : null,
                 'folioTotal' => $isVerified ? (int) $activeStay['folio_total'] : 0,
                 'folioPaid' => $isVerified ? (int) $activeStay['folio_paid'] : 0,
                 'folioBalance' => $isVerified ? max(0, (int) $activeStay['folio_total'] - (int) $activeStay['folio_paid']) : 0,
@@ -113,12 +164,25 @@ class GuestPortalService extends BaseService
                 'isCheckedIn' => false,
                 'isVerified' => false,
                 'stayId' => null,
+                'roomNumber' => null,
+                'roomQrToken' => null,
                 'guestName' => null,
+                'doorPin' => null,
+                'pinCode' => null,
+                'guestIdVerified' => false,
                 'expectedCheckOutAt' => null,
+                'checkoutRequestedAt' => null,
                 'folioTotal' => 0,
                 'folioPaid' => 0,
                 'folioBalance' => 0,
             ],
+            'restaurantTables' => array_map(static fn (array $tb) => [
+                'id' => (int) $tb['id'],
+                'roomNumber' => $tb['room_number'],
+                'displayNameVi' => $tb['display_name_vi'],
+                'displayNameEn' => $tb['display_name_en'],
+                'qrToken' => $tb['qr_token'],
+            ], $tableRows),
             'categories' => $categories,
             'services' => $servicesData['items'],
             'vouchers' => $vouchers,
@@ -398,6 +462,7 @@ class GuestPortalService extends BaseService
                 }
 
                 $reqCode = 'HTX' . preg_replace('/[^A-Z0-9]/', '', strtoupper($ctx['roomNumber'])) . date('His') . random_int(10, 99);
+                $passQrToken = 'htx_pass_' . bin2hex(random_bytes(8));
                 $slaDueAt = date('Y-m-d H:i:s', time() + $slaMinutes * 60);
 
                 $this->db->table('service_requests')->insert([
@@ -411,6 +476,8 @@ class GuestPortalService extends BaseService
                     'priority' => $priority,
                     'scheduled_at' => $scheduledAt !== '' ? date('Y-m-d H:i:s', strtotime($scheduledAt)) : null,
                     'guest_name_snapshot' => $ctx['guestName'],
+                    'is_walk_in' => 0,
+                    'pass_qr_token' => $passQrToken,
                     'guest_note' => $guestNote !== '' ? $guestNote : null,
                     'payment_method' => $payMethod,
                     'payment_status' => $payStatus,
@@ -667,6 +734,431 @@ class GuestPortalService extends BaseService
         }
 
         return $review;
+    }
+
+    public function createWalkInRequests(array $input): array
+    {
+        $itemsInput = $input['items'] ?? [];
+        if (!is_array($itemsInput) || empty($itemsInput)) {
+            throw new \InvalidArgumentException('Vui lòng chọn ít nhất một món ăn hoặc dịch vụ.');
+        }
+
+        $qrToken = trim((string) ($input['qrToken'] ?? $input['qr_token'] ?? ''));
+        $hotelSlug = trim((string) ($input['hotelSlug'] ?? $input['hotel_slug'] ?? 'hotelix'));
+        $room = null;
+        if ($qrToken !== '') {
+            $room = $this->db->table('hotel_rooms')
+                ->where('qr_token', $qrToken)
+                ->where('is_active', 1)
+                ->get()
+                ->getRowArray();
+        }
+        if (!$room) {
+            $hotel = (new TenantService($this->db))->resolveHotelBySlug($hotelSlug);
+            if (!$hotel) {
+                throw new \RuntimeException('Không tìm thấy khách sạn.');
+            }
+            $room = $this->db->table('hotel_rooms')
+                ->where('hotel_id', $hotel['id'])
+                ->whereIn('room_number', ['RESTAURANT', 'LOBBY'])
+                ->where('is_active', 1)
+                ->orderBy("FIELD(room_number, 'RESTAURANT', 'LOBBY')", '', false)
+                ->get()
+                ->getRowArray();
+        }
+        if (!$room) {
+            throw new \RuntimeException('Không tìm thấy điểm dịch vụ QR hợp lệ.');
+        }
+
+        $hotelId = (int) $room['hotel_id'];
+        $roomId = (int) $room['id'];
+        $tableLabel = trim((string) ($input['tableLabel'] ?? $input['table_label'] ?? ''));
+        $guestName = trim((string) ($input['guestName'] ?? $input['guest_name'] ?? ''));
+        $guestPhone = trim((string) ($input['guestPhone'] ?? $input['guest_phone'] ?? ''));
+        $guestNote = trim((string) ($input['guestNote'] ?? $input['guest_note'] ?? ''));
+        $scheduledAt = trim((string) ($input['scheduledAt'] ?? $input['scheduled_at'] ?? ''));
+        $voucherCode = strtoupper(trim((string) ($input['voucherCode'] ?? $input['voucher_code'] ?? '')));
+
+        $locationLabel = $tableLabel !== '' ? $tableLabel : (string) $room['display_name_vi'];
+        $displayGuest = $guestName !== '' ? $guestName : "Khách vãng lai ({$locationLabel})";
+        $combinedNote = trim(($tableLabel !== '' ? "Vị trí: {$tableLabel}. " : '') . $guestNote);
+
+        $createdList = $this->transaction(function () use (
+            $hotelId,
+            $roomId,
+            $room,
+            $itemsInput,
+            $displayGuest,
+            $guestPhone,
+            $combinedNote,
+            $scheduledAt,
+            $voucherCode
+        ) {
+            $groupedByDept = [];
+            $grandSubtotal = 0;
+
+            foreach ($itemsInput as $line) {
+                $serviceId = (int) ($line['serviceId'] ?? $line['service_id'] ?? 0);
+                $quantity = max(1, min(50, (int) ($line['quantity'] ?? 1)));
+                $optionId = !empty($line['optionId']) ? (int) $line['optionId'] : null;
+                $lineNote = trim((string) ($line['note'] ?? ''));
+
+                $svc = $this->db->table('services')
+                    ->where('hotel_id', $hotelId)
+                    ->where('id', $serviceId)
+                    ->where('is_active', 1)
+                    ->get()
+                    ->getRowArray();
+                if (!$svc) {
+                    throw new \InvalidArgumentException('Một dịch vụ bạn chọn hiện không khả dụng.');
+                }
+                if ((int) $svc['is_free'] === 1) {
+                    throw new \InvalidArgumentException('Tiện ích buồng phòng miễn phí chỉ áp dụng cho khách đã Check-in lưu trú.');
+                }
+
+                $unitPrice = (int) $svc['price'];
+                $optionName = null;
+                if ($optionId) {
+                    $opt = $this->db->table('service_options')
+                        ->where('hotel_id', $hotelId)
+                        ->where('service_id', $serviceId)
+                        ->where('id', $optionId)
+                        ->where('is_active', 1)
+                        ->get()
+                        ->getRowArray();
+                    if ($opt) {
+                        $optionName = $opt['name_vi'];
+                        $unitPrice = max(0, $unitPrice + (int) $opt['price_delta']);
+                    }
+                }
+
+                $lineTotal = $unitPrice * $quantity;
+                $grandSubtotal += $lineTotal;
+                $dept = (string) $svc['department_code'];
+
+                $groupedByDept[$dept][] = [
+                    'service' => $svc,
+                    'optionName' => $optionName,
+                    'quantity' => $quantity,
+                    'unitPrice' => $unitPrice,
+                    'lineTotal' => $lineTotal,
+                    'note' => $lineNote,
+                ];
+            }
+
+            $totalDiscount = 0;
+            $appliedVoucher = null;
+            if ($voucherCode !== '' && $grandSubtotal > 0) {
+                $voucherService = new VoucherService($this->db);
+                $calc = $voucherService->validateAndCalculate($hotelId, $voucherCode, $grandSubtotal, 'service');
+                $totalDiscount = $calc['discountAmount'];
+                $appliedVoucher = $voucherCode;
+                $voucherService->incrementUsage($hotelId, $voucherCode);
+            }
+
+            $now = date('Y-m-d H:i:s');
+            $remainingDiscount = $totalDiscount;
+            $deptIndex = 0;
+            $deptCount = count($groupedByDept);
+            $createdRequests = [];
+            $reqService = new ServiceRequestService($this->db);
+            $bank = (new TenantService($this->db))->getBankConfig($hotelId);
+
+            foreach ($groupedByDept as $dept => $lines) {
+                $deptIndex++;
+                $deptSubtotal = array_sum(array_column($lines, 'lineTotal'));
+                $deptDiscount = 0;
+                if ($totalDiscount > 0 && $grandSubtotal > 0 && $deptSubtotal > 0) {
+                    $deptDiscount = ($deptIndex === $deptCount)
+                        ? min($deptSubtotal, $remainingDiscount)
+                        : min($deptSubtotal, (int) floor($totalDiscount * $deptSubtotal / $grandSubtotal));
+                    $remainingDiscount -= $deptDiscount;
+                }
+                $deptTotal = max(0, $deptSubtotal - $deptDiscount);
+
+                $primarySvc = $lines[0]['service'];
+                $reqType = (string) $primarySvc['service_type'];
+                $slaMinutes = max(5, (int) $primarySvc['sla_minutes']);
+                $reqCode = 'HTXWK' . date('His') . random_int(10, 99);
+                $passQrToken = 'htx_pass_' . bin2hex(random_bytes(8));
+
+                $this->db->table('service_requests')->insert([
+                    'hotel_id' => $hotelId,
+                    'request_code' => $reqCode,
+                    'room_id' => $roomId,
+                    'stay_id' => null,
+                    'department_code' => $dept,
+                    'request_type' => $reqType,
+                    'status' => 'pending',
+                    'priority' => 'normal',
+                    'scheduled_at' => $scheduledAt !== '' ? date('Y-m-d H:i:s', strtotime($scheduledAt)) : null,
+                    'guest_name_snapshot' => $displayGuest,
+                    'guest_phone_snapshot' => $guestPhone !== '' ? $guestPhone : null,
+                    'is_walk_in' => 1,
+                    'pass_qr_token' => $passQrToken,
+                    'guest_note' => $combinedNote !== '' ? $combinedNote : null,
+                    'payment_method' => 'vietqr_sepay',
+                    'payment_status' => 'unpaid',
+                    'voucher_code' => $deptDiscount > 0 ? $appliedVoucher : null,
+                    'subtotal_amount' => $deptSubtotal,
+                    'discount_amount' => $deptDiscount,
+                    'total_amount' => $deptTotal,
+                    'sla_due_at' => date('Y-m-d H:i:s', time() + $slaMinutes * 60),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+
+                $requestId = (int) $this->db->insertID();
+                foreach ($lines as $ln) {
+                    $this->db->table('service_request_items')->insert([
+                        'hotel_id' => $hotelId,
+                        'request_id' => $requestId,
+                        'service_id' => (int) $ln['service']['id'],
+                        'service_name_vi' => $ln['service']['name_vi'],
+                        'service_name_en' => $ln['service']['name_en'],
+                        'option_name' => $ln['optionName'],
+                        'quantity' => $ln['quantity'],
+                        'unit_price' => $ln['unitPrice'],
+                        'line_total' => $ln['lineTotal'],
+                        'note' => $ln['note'] !== '' ? $ln['note'] : null,
+                    ]);
+                }
+
+                $this->db->table('service_request_logs')->insert([
+                    'hotel_id' => $hotelId,
+                    'request_id' => $requestId,
+                    'actor_type' => 'guest',
+                    'actor_id' => null,
+                    'actor_name' => $displayGuest,
+                    'from_status' => null,
+                    'to_status' => 'pending',
+                    'note' => "Khách vãng lai đặt dịch vụ từ {$room['display_name_vi']}",
+                    'created_at' => $now,
+                ]);
+
+                $detail = $reqService->getDetail($hotelId, $requestId);
+                if ($deptTotal > 0 && $bank['bank_code'] !== '' && $bank['account_no'] !== '') {
+                    $detail['vietQrUrl'] = VietQrHelper::generateQrUrl(
+                        $deptTotal,
+                        $reqCode,
+                        $bank['bank_code'],
+                        $bank['account_no'],
+                        $bank['account_name']
+                    );
+                    $detail['bankInfo'] = [
+                        'bankCode' => $bank['bank_code'],
+                        'accountNo' => $bank['account_no'],
+                        'accountName' => $bank['account_name'],
+                        'transferContent' => $reqCode,
+                    ];
+                }
+                $createdRequests[] = $detail;
+            }
+
+            return $createdRequests;
+        });
+
+        foreach ($createdList as $req) {
+            NotificationHub::send($hotelId, 'service_request_created', [], $req, ['websocket']);
+        }
+
+        return [
+            'requests' => $createdList,
+            'count' => count($createdList),
+        ];
+    }
+
+    public function confirmRequestPaymentDemo(string $codeOrPass): array
+    {
+        $clean = trim($codeOrPass);
+        $req = $this->db->table('service_requests')
+            ->groupStart()
+            ->where('request_code', strtoupper($clean))
+            ->orWhere('pass_qr_token', $clean)
+            ->groupEnd()
+            ->get()
+            ->getRowArray();
+
+        if (!$req) {
+            throw new \RuntimeException('Không tìm thấy đơn dịch vụ.');
+        }
+
+        $hotelId = (int) $req['hotel_id'];
+        $tenantService = new TenantService($this->db);
+        $demoEnabled = filter_var($tenantService->getSetting($hotelId, 'demo_payment_enabled', 'true'), FILTER_VALIDATE_BOOLEAN);
+        if (!$demoEnabled) {
+            throw new \DomainException('Chế độ mô phỏng thanh toán demo đang tắt.');
+        }
+
+        $requestId = (int) $req['id'];
+        $now = date('Y-m-d H:i:s');
+
+        $detail = $this->transaction(function () use ($hotelId, $requestId, $req, $now) {
+            $passToken = !empty($req['pass_qr_token']) ? (string) $req['pass_qr_token'] : ('htx_pass_' . bin2hex(random_bytes(8)));
+
+            if ($req['payment_status'] !== 'paid' && (int) $req['total_amount'] > 0) {
+                if ($req['payment_status'] === 'charged_to_room' && !empty($req['stay_id'])) {
+                    $this->db->query(
+                        'UPDATE room_stays SET folio_paid = LEAST(folio_total, folio_paid + ?), updated_at = ? WHERE hotel_id = ? AND id = ?',
+                        [(int) $req['total_amount'], $now, $hotelId, (int) $req['stay_id']]
+                    );
+                }
+                $this->db->table('service_requests')->where('id', $requestId)->update([
+                    'payment_method' => 'vietqr_sepay',
+                    'payment_status' => 'paid',
+                    'pass_qr_token' => $passToken,
+                    'updated_at' => $now,
+                ]);
+                $this->db->table('payments')->insert([
+                    'hotel_id' => $hotelId,
+                    'reference_type' => 'service_request',
+                    'reference_id' => $requestId,
+                    'payment_code' => 'DEMO-SVC-' . $req['request_code'] . '-' . time(),
+                    'amount' => (int) $req['total_amount'],
+                    'payment_method' => 'vietqr_sepay',
+                    'payment_status' => 'success',
+                    'transfer_type' => 'in',
+                    'provider_tx_id' => 'DEMO_' . bin2hex(random_bytes(5)),
+                    'transaction_content' => $req['request_code'] . ' - VietQR Demo 1 cham',
+                    'paid_at' => $now,
+                    'created_by' => null,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            } elseif (empty($req['pass_qr_token'])) {
+                $this->db->table('service_requests')->where('id', $requestId)->update([
+                    'pass_qr_token' => $passToken,
+                    'updated_at' => $now,
+                ]);
+            }
+
+            return (new ServiceRequestService($this->db))->getDetail($hotelId, $requestId);
+        });
+
+        NotificationHub::send($hotelId, 'service_request_paid', [], $detail, ['websocket']);
+        return $detail;
+    }
+
+    public function getServicePass(string $tokenOrCode): array
+    {
+        $clean = trim($tokenOrCode);
+        if ($clean === '') {
+            throw new \InvalidArgumentException('Vui lòng cung cấp mã QR dịch vụ.');
+        }
+
+        $row = $this->db->table('service_requests')
+            ->groupStart()
+            ->where('pass_qr_token', $clean)
+            ->orWhere('request_code', strtoupper($clean))
+            ->groupEnd()
+            ->get()
+            ->getRowArray();
+
+        if (!$row) {
+            throw new \RuntimeException('Không tìm thấy mã QR dịch vụ phù hợp.');
+        }
+
+        $hotelId = (int) $row['hotel_id'];
+        $tenantService = new TenantService($this->db);
+        $hotel = $tenantService->getHotelById($hotelId);
+        $detail = (new ServiceRequestService($this->db))->getDetail($hotelId, (int) $row['id']);
+
+        if ($detail['paymentStatus'] === 'unpaid' && $detail['totalAmount'] > 0) {
+            $bank = $tenantService->getBankConfig($hotelId);
+            if ($bank['bank_code'] !== '' && $bank['account_no'] !== '') {
+                $detail['vietQrUrl'] = VietQrHelper::generateQrUrl(
+                    $detail['totalAmount'],
+                    $detail['requestCode'],
+                    $bank['bank_code'],
+                    $bank['account_no'],
+                    $bank['account_name']
+                );
+                $detail['bankInfo'] = [
+                    'bankCode' => $bank['bank_code'],
+                    'accountNo' => $bank['account_no'],
+                    'accountName' => $bank['account_name'],
+                    'transferContent' => $detail['requestCode'],
+                ];
+            }
+        }
+
+        return [
+            'hotel' => $hotel,
+            'demoPaymentEnabled' => filter_var($tenantService->getSetting($hotelId, 'demo_payment_enabled', 'true'), FILTER_VALIDATE_BOOLEAN),
+            'request' => $detail,
+        ];
+    }
+
+    public function requestExpressCheckout(array $ctx, bool $demoSettleFolio = false): array
+    {
+        $hotelId = $ctx['hotelId'];
+        $stayId = $ctx['stayId'];
+        $now = date('Y-m-d H:i:s');
+
+        $result = $this->transaction(function () use ($hotelId, $stayId, $ctx, $demoSettleFolio, $now) {
+            $stay = $this->db->table('room_stays')
+                ->where('hotel_id', $hotelId)
+                ->where('id', $stayId)
+                ->where('status', 'active')
+                ->get()
+                ->getRowArray();
+
+            if (!$stay) {
+                throw new \RuntimeException('Phiên lưu trú không còn hoạt động.');
+            }
+
+            $folioTotal = (int) $stay['folio_total'];
+            $folioPaid = (int) $stay['folio_paid'];
+            $balance = max(0, $folioTotal - $folioPaid);
+
+            if ($demoSettleFolio && $balance > 0) {
+                $demoEnabled = filter_var((new TenantService($this->db))->getSetting($hotelId, 'demo_payment_enabled', 'true'), FILTER_VALIDATE_BOOLEAN);
+                if (!$demoEnabled) {
+                    throw new \DomainException('Chế độ mô phỏng thanh toán demo đang tắt.');
+                }
+                $this->db->table('payments')->insert([
+                    'hotel_id' => $hotelId,
+                    'reference_type' => 'room_stay',
+                    'reference_id' => $stayId,
+                    'payment_code' => 'DEMO-FOLIO-' . $ctx['roomNumber'] . '-' . time(),
+                    'amount' => $balance,
+                    'payment_method' => 'vietqr_sepay',
+                    'payment_status' => 'success',
+                    'transfer_type' => 'in',
+                    'provider_tx_id' => 'DEMO_' . bin2hex(random_bytes(5)),
+                    'transaction_content' => "TAT TOAN EXPRESS CHECKOUT PHONG {$ctx['roomNumber']}",
+                    'paid_at' => $now,
+                    'created_by' => null,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+                $this->db->table('service_requests')
+                    ->where('hotel_id', $hotelId)
+                    ->where('stay_id', $stayId)
+                    ->where('payment_status', 'charged_to_room')
+                    ->update(['payment_status' => 'paid', 'updated_at' => $now]);
+                $folioPaid = $folioTotal;
+                $balance = 0;
+            }
+
+            $this->db->table('room_stays')->where('id', $stayId)->update([
+                'folio_paid' => $folioPaid,
+                'checkout_requested_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            return [
+                'stayId' => $stayId,
+                'roomNumber' => $ctx['roomNumber'],
+                'folioTotal' => $folioTotal,
+                'folioPaid' => $folioPaid,
+                'folioBalance' => $balance,
+                'checkoutRequestedAt' => $now,
+            ];
+        });
+
+        NotificationHub::send($hotelId, 'express_checkout_requested', [], $result, ['websocket']);
+        return $result;
     }
 
     private function verifySessionForStay(int $hotelId, int $stayId, string $sessionToken): bool

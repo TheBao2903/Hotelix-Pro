@@ -433,6 +433,18 @@ class RoomService extends BaseService
                 ? $pinInput
                 : str_pad((string) random_int(1000, 9999), 4, '0', STR_PAD_LEFT);
 
+            $doorPinInput = trim((string) ($input['doorPin'] ?? $input['door_pin'] ?? ''));
+            $doorPin = preg_match('/^\d{6}$/', $doorPinInput)
+                ? $doorPinInput
+                : str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
+
+            $guestIdNumber = trim((string) ($input['guestIdNumber'] ?? $input['guest_id_number'] ?? ''));
+            $guestIdVerified = !empty($input['guestIdVerified']) || !empty($input['guest_id_verified']) ? 1 : 0;
+            $guestIdMeta = $input['guestIdMeta'] ?? $input['guest_id_meta'] ?? null;
+            if (is_array($guestIdMeta)) {
+                $guestIdMeta = json_encode($guestIdMeta, JSON_UNESCAPED_UNICODE);
+            }
+
             $now = date('Y-m-d H:i:s');
             $nights = max(1, (int) ($input['nights'] ?? 1));
             $expectedOut = trim((string) ($input['expectedCheckOutAt'] ?? $input['expected_check_out_at'] ?? ''));
@@ -448,15 +460,19 @@ class RoomService extends BaseService
                 'reservation_id' => $reservationId,
                 'guest_name' => $guestName,
                 'guest_phone' => trim((string) ($input['guestPhone'] ?? $input['guest_phone'] ?? '')),
+                'guest_id_number' => $guestIdNumber !== '' ? $guestIdNumber : null,
+                'guest_id_verified' => $guestIdVerified,
+                'guest_id_meta' => is_string($guestIdMeta) && $guestIdMeta !== '' ? $guestIdMeta : null,
                 'guest_count' => max(1, (int) ($input['guestCount'] ?? $input['guest_count'] ?? 2)),
                 'pin_code' => $pinCode,
+                'door_pin' => $doorPin,
                 'check_in_at' => $now,
                 'expected_check_out_at' => $expectedOut,
                 'status' => 'active',
                 'folio_total' => 0,
                 'folio_paid' => 0,
                 'notes' => trim((string) ($input['notes'] ?? '')),
-                'checked_in_by' => $staffId,
+                'checked_in_by' => $staffId > 0 ? $staffId : null,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
@@ -680,6 +696,45 @@ class RoomService extends BaseService
                     'updated_at' => $now,
                 ]);
 
+            $cleanService = $this->db->table('services')
+                ->where('hotel_id', $hotelId)
+                ->where('slug', 'don-phong-ngay')
+                ->get()
+                ->getRowArray();
+
+            $autoReqCode = 'HTXCLN' . preg_replace('/[^A-Z0-9]/', '', strtoupper($roomNumber)) . date('His') . random_int(10, 99);
+            $this->db->table('service_requests')->insert([
+                'hotel_id' => $hotelId,
+                'request_code' => $autoReqCode,
+                'room_id' => (int) $stay['room_id'],
+                'stay_id' => null,
+                'department_code' => 'housekeeping',
+                'request_type' => 'housekeeping',
+                'status' => 'pending',
+                'priority' => 'high',
+                'guest_name_snapshot' => 'Hệ thống Check-out',
+                'guest_note' => "Dọn phòng sau Check-out cho Phòng {$roomNumber}",
+                'payment_method' => 'free',
+                'payment_status' => 'not_required',
+                'subtotal_amount' => 0,
+                'discount_amount' => 0,
+                'total_amount' => 0,
+                'sla_due_at' => date('Y-m-d H:i:s', time() + 30 * 60),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $autoReqId = (int) $this->db->insertID();
+            $this->db->table('service_request_items')->insert([
+                'hotel_id' => $hotelId,
+                'request_id' => $autoReqId,
+                'service_id' => $cleanService ? (int) $cleanService['id'] : null,
+                'service_name_vi' => "Dọn vệ sinh phòng sau trả phòng (Phòng {$roomNumber})",
+                'service_name_en' => "Post-Checkout Room Turnover (Room {$roomNumber})",
+                'quantity' => 1,
+                'unit_price' => 0,
+                'line_total' => 0,
+            ]);
+
             if (!empty($stay['reservation_id'])) {
                 $this->db->table('reservations')
                     ->where('hotel_id', $hotelId)
@@ -759,10 +814,15 @@ class RoomService extends BaseService
             'bookingCode' => $bookingCode,
             'guestName' => $s['guest_name'],
             'guestPhone' => $s['guest_phone'] ?? '',
+            'guestIdNumber' => $s['guest_id_number'] ?? '',
+            'guestIdVerified' => !empty($s['guest_id_verified']),
+            'guestIdMeta' => !empty($s['guest_id_meta']) ? (json_decode((string) $s['guest_id_meta'], true) ?? null) : null,
             'guestCount' => (int) $s['guest_count'],
             'pinCode' => $s['pin_code'],
+            'doorPin' => $s['door_pin'] ?? null,
             'checkInAt' => $s['check_in_at'],
             'expectedCheckOutAt' => $s['expected_check_out_at'],
+            'checkoutRequestedAt' => $s['checkout_requested_at'] ?? null,
             'checkOutAt' => $s['check_out_at'],
             'status' => $s['status'],
             'folioTotal' => $serviceTotal,

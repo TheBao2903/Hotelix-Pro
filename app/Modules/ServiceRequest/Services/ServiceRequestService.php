@@ -316,6 +316,66 @@ class ServiceRequestService extends BaseService
         return ['id' => $reviewId, 'resolvedAt' => $now];
     }
 
+    public function redeemPass(int $hotelId, string $rawCode, array $user): array
+    {
+        $clean = trim($rawCode);
+        if (preg_match('#/pass/([A-Za-z0-9_\-]+)#', $clean, $m)) {
+            $clean = $m[1];
+        }
+        if ($clean === '') {
+            throw new \InvalidArgumentException('Vui lòng quét hoặc nhập mã QR dịch vụ (E-Pass).');
+        }
+
+        return $this->transaction(function () use ($hotelId, $clean, $user) {
+            $req = $this->db->table('service_requests')
+                ->where('hotel_id', $hotelId)
+                ->groupStart()
+                ->where('pass_qr_token', $clean)
+                ->orWhere('request_code', strtoupper($clean))
+                ->groupEnd()
+                ->get()
+                ->getRowArray();
+
+            if (!$req) {
+                throw new \RuntimeException('Không tìm thấy mã QR dịch vụ tương ứng.');
+            }
+            if ($req['status'] === 'cancelled') {
+                throw new \InvalidArgumentException('Đơn dịch vụ này đã bị hủy, không thể soát vé.');
+            }
+            if (!empty($req['pass_redeemed_at'])) {
+                throw new \InvalidArgumentException("Mã QR dịch vụ {$req['request_code']} đã được sử dụng lúc {$req['pass_redeemed_at']}.");
+            }
+            if ((int) $req['total_amount'] > 0 && !in_array($req['payment_status'], ['paid', 'charged_to_room', 'not_required'], true)) {
+                throw new \InvalidArgumentException("Đơn {$req['request_code']} chưa hoàn tất thanh toán. Vui lòng xác nhận thanh toán trước khi soát vé.");
+            }
+
+            $now = date('Y-m-d H:i:s');
+            $nextStatus = $req['status'] === 'completed' ? 'completed' : 'completed';
+            $this->db->table('service_requests')->where('id', (int) $req['id'])->update([
+                'pass_redeemed_at' => $now,
+                'pass_redeemed_by' => (int) ($user['id'] ?? 0) ?: null,
+                'status' => $nextStatus,
+                'accepted_at' => $req['accepted_at'] ?: $now,
+                'completed_at' => $req['completed_at'] ?: $now,
+                'updated_at' => $now,
+            ]);
+
+            $this->db->table('service_request_logs')->insert([
+                'hotel_id' => $hotelId,
+                'request_id' => (int) $req['id'],
+                'actor_type' => 'staff',
+                'actor_id' => (int) ($user['id'] ?? 0) ?: null,
+                'actor_name' => (string) ($user['full_name'] ?? 'Nhân viên'),
+                'from_status' => $req['status'],
+                'to_status' => $nextStatus,
+                'note' => 'Nhân viên soát mã QR dịch vụ (E-Pass) thành công',
+                'created_at' => $now,
+            ]);
+
+            return $this->getDetail($hotelId, (int) $req['id']);
+        });
+    }
+
     public function hydrateRequests(int $hotelId, array $rows): array
     {
         if (empty($rows)) {
@@ -381,6 +441,10 @@ class ServiceRequestService extends BaseService
                 'priority' => $r['priority'],
                 'scheduledAt' => $r['scheduled_at'],
                 'guestName' => $r['guest_name_snapshot'] ?? '',
+                'guestPhone' => $r['guest_phone_snapshot'] ?? '',
+                'isWalkIn' => !empty($r['is_walk_in']),
+                'passQrToken' => $r['pass_qr_token'] ?? null,
+                'passRedeemedAt' => $r['pass_redeemed_at'] ?? null,
                 'guestNote' => $r['guest_note'] ?? '',
                 'staffNote' => $r['staff_note'] ?? '',
                 'paymentMethod' => $r['payment_method'],

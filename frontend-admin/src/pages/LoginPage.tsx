@@ -42,10 +42,11 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handlePickAccount = (username: string) => {
+  const handlePickAccount = async (username: string) => {
     setSelectedUser(username);
     setError('');
     form.setFieldsValue({ username, password: '12345678' });
+    await handleFinish({ username, password: '12345678' });
   };
 
   return (
@@ -98,7 +99,7 @@ export const LoginPage: React.FC = () => {
         </Form>
 
         <Divider className="my-4 text-xs text-slate-500 dark:text-slate-400">
-          Chọn nhanh tài khoản theo vai trò
+          Bấm chọn vai trò để đăng nhập ngay (MK: 12345678)
         </Divider>
 
         <div className="grid grid-cols-2 gap-2">
@@ -109,8 +110,9 @@ export const LoginPage: React.FC = () => {
               <button
                 key={acc.username}
                 type="button"
+                disabled={busy}
                 onClick={() => handlePickAccount(acc.username)}
-                className={`text-left rounded-lg border px-2.5 py-2 transition-colors cursor-pointer ${
+                className={`text-left rounded-lg border px-2.5 py-2 transition-colors cursor-pointer disabled:opacity-60 ${
                   active
                     ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 ring-1 ring-indigo-400/40'
                     : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-400'
@@ -122,7 +124,7 @@ export const LoginPage: React.FC = () => {
                   </Tag>
                 </div>
                 <div className="mt-1 text-[11px] font-mono text-slate-600 dark:text-slate-400 truncate">
-                  @{acc.username}
+                  {acc.username} / 12345678
                 </div>
               </button>
             );

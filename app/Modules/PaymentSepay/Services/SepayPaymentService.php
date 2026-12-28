@@ -92,9 +92,12 @@ class SepayPaymentService extends BaseService
                     $cumulativePaid = (int) ($priorSumRow['sum_val'] ?? 0) + $amount;
                     $totalAmt = (int) $resv['total_amount'];
                     $nextPayStatus = ($totalAmt > 0 && $cumulativePaid >= $totalAmt) ? 'paid' : 'deposit_paid';
+                    $token = !empty($resv['checkin_qr_token']) ? (string) $resv['checkin_qr_token'] : ('htx_ci_' . bin2hex(random_bytes(8)));
                     $this->db->table('reservations')->where('id', $refId)->update([
                         'payment_status' => $nextPayStatus,
                         'status' => $resv['status'] === 'pending' ? 'confirmed' : $resv['status'],
+                        'checkin_qr_token' => $token,
+                        'hold_expires_at' => null,
                         'updated_at' => $now,
                     ]);
                 } else {
@@ -117,9 +120,11 @@ class SepayPaymentService extends BaseService
                                 [(int) $req['total_amount'], $now, $hotelId, (int) $req['stay_id']]
                             );
                         }
+                        $passToken = !empty($req['pass_qr_token']) ? (string) $req['pass_qr_token'] : ('htx_pass_' . bin2hex(random_bytes(8)));
                         $this->db->table('service_requests')->where('id', $refId)->update([
                             'payment_method' => 'vietqr_sepay',
                             'payment_status' => 'paid',
+                            'pass_qr_token' => $passToken,
                             'updated_at' => $now,
                         ]);
                     }

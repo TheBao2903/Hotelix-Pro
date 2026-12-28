@@ -56,6 +56,9 @@ class QrStudioController extends BaseController
             $roomId = (int) $r['id'];
             $stay = $stayMap[$roomId] ?? null;
             $qrPath = "/h/{$hotelSlug}/q/{$r['qr_token']}";
+            $fallbackType = $r['location_type'] === 'restaurant_table'
+                ? 'Bàn nhà hàng (Khách vãng lai & Lưu trú)'
+                : ($r['room_number'] === 'LOBBY' ? 'Quầy Tự Đặt Phòng & Check-in QR' : 'Khu vực chung');
             return [
                 'id' => $roomId,
                 'roomNumber' => $r['room_number'],
@@ -64,13 +67,14 @@ class QrStudioController extends BaseController
                 'locationType' => $r['location_type'],
                 'zoneId' => (int) $r['zone_id'],
                 'zoneName' => $r['zone_name_vi'] ?? '',
-                'roomTypeName' => $r['room_type_name'] ?? 'Khu vực chung',
+                'roomTypeName' => $r['room_type_name'] ?? $fallbackType,
                 'qrToken' => $r['qr_token'],
                 'qrPath' => $qrPath,
                 'qrUrl' => $baseClientUrl . '/#' . $qrPath,
                 'isOccupied' => $stay !== null,
                 'activeGuestName' => $stay['guest_name'] ?? null,
                 'pinCode' => $stay['pin_code'] ?? null,
+                'doorPin' => $stay['door_pin'] ?? null,
             ];
         }, $rows);
 
@@ -153,7 +157,7 @@ class QrStudioController extends BaseController
         $displayNameVi = trim((string) ($input['displayNameVi'] ?? ''));
         $displayNameEn = trim((string) ($input['displayNameEn'] ?? $displayNameVi));
         $zoneId = (int) ($input['zoneId'] ?? 0);
-        $locationType = in_array($input['locationType'] ?? '', ['room', 'common_area'], true) ? $input['locationType'] : 'room';
+        $locationType = in_array($input['locationType'] ?? '', ['room', 'common_area', 'restaurant_table'], true) ? $input['locationType'] : 'room';
         $roomTypeId = !empty($input['roomTypeId']) ? (int) $input['roomTypeId'] : null;
 
         if ($roomNumber === '' || $displayNameVi === '' || $zoneId <= 0) {

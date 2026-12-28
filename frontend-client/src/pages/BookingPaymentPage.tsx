@@ -11,23 +11,52 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Zap,
+  KeyRound,
+  ArrowRight,
 } from 'lucide-react';
 import { hotelService } from '@/services/hotelService';
 import { formatVnd, pickLocalized } from '@/i18n/localize';
 import { formatDisplayDate } from '@/utils/date';
+import { buildClientHashUrl } from '@/utils/qrUrl';
 import { useToast } from '@/context/ToastContext';
+import { useHotel } from '@/context/HotelContext';
+import { QrCodeCard } from '@/components/common/QrCodeCard';
 import type { ReservationDetail } from '@/types/hotel';
 
 export const BookingPaymentPage: React.FC = () => {
-  const { bookingCode } = useParams<{ bookingCode: string }>();
+  const { code, bookingCode: legacyCode } = useParams<{ code?: string; bookingCode?: string }>();
+  const bookingCode = code || legacyCode;
   const location = useLocation();
   const { t, i18n } = useTranslation();
+  const isEn = i18n.language.startsWith('en');
+  const { data: hotelData } = useHotel();
   const { showToast } = useToast();
 
   const initialState = (location.state as { reservation?: ReservationDetail } | null)?.reservation || null;
   const [reservation, setReservation] = useState<ReservationDetail | null>(initialState);
   const [loading, setLoading] = useState(!initialState);
   const [checkingNow, setCheckingNow] = useState(false);
+  const [payingDemo, setPayingDemo] = useState(false);
+
+  const handleConfirmDemoPayment = async () => {
+    if (!reservation) return;
+    setPayingDemo(true);
+    try {
+      const res = await hotelService.confirmReservationDemoPayment(reservation.bookingCode);
+      setReservation(res.reservation);
+      showToast(
+        isEn
+          ? 'VietQR payment confirmed! Your Check-in QR Pass is ready.'
+          : 'Đã xác nhận thanh toán VietQR! Mã QR Tự Check-in của bạn đã sẵn sàng.',
+        'success'
+      );
+    } catch (e) {
+      showToast((e as Error).message, 'error');
+    } finally {
+      setPayingDemo(false);
+    }
+  };
 
   const fetchStatus = useCallback(
     async (silent = false) => {
@@ -292,6 +321,26 @@ export const BookingPaymentPage: React.FC = () => {
                 </div>
               </div>
 
+              {hotelData?.utilities?.demoPaymentEnabled !== false && (
+                <button
+                  type="button"
+                  disabled={payingDemo}
+                  onClick={handleConfirmDemoPayment}
+                  className="w-full py-3 rounded-md btn-champagne text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>
+                    {payingDemo
+                      ? isEn
+                        ? 'Confirming demo payment...'
+                        : 'Đang xác nhận thanh toán...'
+                      : isEn
+                      ? '1-Tap Demo Payment (Get Self Check-in QR)'
+                      : 'Mô phỏng thanh toán VietQR thành công (Demo)'}
+                  </span>
+                </button>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <a
                   href={reservation.vietQrUrl}
@@ -315,25 +364,52 @@ export const BookingPaymentPage: React.FC = () => {
               </div>
             </>
           ) : (
-            <div className="py-8 text-center space-y-4">
-              <div className="w-14 h-14 mx-auto rounded-full bg-primary-tint text-primary flex items-center justify-center">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
+            <div className="py-2 text-center space-y-4">
               <div className="space-y-1">
                 <h2 className="font-display text-lg font-semibold text-on-surface">
-                  {isConfirmedPaid ? t('booking.statusDepositConfirmed') : t('booking.statusPayAtHotel')}
+                  {isConfirmedPaid
+                    ? isEn
+                      ? 'Payment Confirmed · Your Self Check-in QR'
+                      : 'Thanh toán thành công · Thẻ QR Tự Check-in'
+                    : t('booking.statusPayAtHotel')}
                 </h2>
-                <p className="text-xs text-on-surface-muted max-w-xs mx-auto leading-relaxed">
-                  {isConfirmedPaid ? t('booking.statusDepositConfirmedDesc') : t('booking.statusPayAtHotelDesc')}
+                <p className="text-xs text-on-surface-muted max-w-sm mx-auto leading-relaxed">
+                  {isConfirmedPaid
+                    ? isEn
+                      ? 'Save this QR code. When you arrive at the hotel, scan it or tap Self Check-in to get your Room Number & Door PIN instantly.'
+                      : 'Lưu lại thẻ QR này. Khi tới khách sạn, quét QR (hoặc bấm Tự Check-in ngay) để nhận Số phòng + Mã mở cửa 6 số không cần chờ lễ tân.'
+                    : t('booking.statusPayAtHotelDesc')}
                 </p>
               </div>
-              <Link
-                to="/qr"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-primary text-white text-xs font-semibold hover:bg-primary-hover"
-              >
-                <QrCode className="w-4 h-4 text-accent" />
-                <span>{t('nav.qrRoom')}</span>
-              </Link>
+
+              {isConfirmedPaid && (
+                <QrCodeCard
+                  value={buildClientHashUrl(`/checkin/${reservation.checkinQrToken || reservation.bookingCode}`)}
+                  title={isEn ? 'Self Check-in QR Pass' : 'Mã QR Nhận Phòng Tự Động'}
+                  codeText={reservation.bookingCode}
+                  downloadName={`Hotelix-CheckIn-${reservation.bookingCode}`}
+                />
+              )}
+
+              <div className="flex flex-col gap-2">
+                {isConfirmedPaid && (
+                  <Link
+                    to={`/checkin/${reservation.checkinQrToken || reservation.bookingCode}`}
+                    className="w-full py-3 rounded-md btn-champagne text-xs font-semibold inline-flex items-center justify-center gap-2"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    <span>{isEn ? 'Self Check-in & Unlock Room Now' : 'Tự Check-in & Lấy Số phòng + PIN ngay'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                )}
+                <Link
+                  to="/hub"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-primary text-white text-xs font-semibold hover:bg-primary-hover"
+                >
+                  <QrCode className="w-4 h-4 text-accent" />
+                  <span>{isEn ? 'Open Mobile QR Hub' : 'Mở Trung tâm Dịch vụ QR'}</span>
+                </Link>
+              </div>
             </div>
           )}
         </div>

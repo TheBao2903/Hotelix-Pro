@@ -66,6 +66,92 @@ class ReservationController extends BaseController
         return $this->respondSuccess($data, 'Tra cứu đơn đặt phòng thành công.');
     }
 
+    public function vacantRooms(): ResponseInterface
+    {
+        $hotelSlug = trim((string) ($this->request->getGet('hotel') ?? 'hotelix'));
+        $hotel = (new TenantService())->resolveHotelBySlug($hotelSlug);
+        if (!$hotel) {
+            return $this->respondError('Không tìm thấy khách sạn.', 404);
+        }
+
+        $nights = max(1, (int) ($this->request->getGet('nights') ?? 1));
+        $guests = max(1, (int) ($this->request->getGet('guests') ?? 1));
+
+        try {
+            $data = (new ReservationService())->listVacantRooms($hotel['id'], $nights, $guests);
+            return $this->respondSuccess($data, 'Lấy danh sách phòng trống thành công.');
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 422);
+        }
+    }
+
+    public function confirmPaymentDemo(string $codeOrToken): ResponseInterface
+    {
+        $input = $this->getRequestPayload();
+        $hotelSlug = trim((string) ($input['hotelSlug'] ?? $this->request->getGet('hotel') ?? 'hotelix'));
+        $hotel = (new TenantService())->resolveHotelBySlug($hotelSlug);
+        if (!$hotel) {
+            return $this->respondError('Không tìm thấy khách sạn.', 404);
+        }
+
+        try {
+            $data = (new ReservationService())->confirmPaymentDemo($hotel['id'], $codeOrToken);
+            return $this->respondSuccess($data, 'Đã xác nhận thanh toán VietQR thành công.');
+        } catch (\DomainException $e) {
+            return $this->respondError($e->getMessage(), 403);
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 422);
+        }
+    }
+
+    public function checkInPass(string $tokenOrCode): ResponseInterface
+    {
+        $hotelSlug = trim((string) ($this->request->getGet('hotel') ?? 'hotelix'));
+        $hotel = (new TenantService())->resolveHotelBySlug($hotelSlug);
+        if (!$hotel) {
+            return $this->respondError('Không tìm thấy khách sạn.', 404);
+        }
+
+        try {
+            $data = (new ReservationService())->getCheckInPass($hotel['id'], $tokenOrCode);
+            return $this->respondSuccess($data, 'Lấy thông tin thẻ Check-in thành công.');
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 404);
+        }
+    }
+
+    public function selfCheckIn(): ResponseInterface
+    {
+        $input = $this->getRequestPayload();
+        $hotelSlug = trim((string) ($input['hotelSlug'] ?? 'hotelix'));
+        $hotel = (new TenantService())->resolveHotelBySlug($hotelSlug);
+        if (!$hotel) {
+            return $this->respondError('Không tìm thấy khách sạn.', 404);
+        }
+
+        $tokenOrCode = trim((string) ($input['checkinQrToken'] ?? $input['bookingCode'] ?? $input['code'] ?? ''));
+        try {
+            $data = (new ReservationService())->selfCheckIn($hotel['id'], $tokenOrCode, $input);
+            return $this->respondSuccess($data, 'Tự Check-in nhận phòng thành công.', 201);
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 422);
+        }
+    }
+
+    public function adminScanQr(): ResponseInterface
+    {
+        $hotelId = $this->getCurrentHotelId();
+        $user = $this->getCurrentUser();
+        $input = $this->getRequestPayload();
+
+        try {
+            $data = (new ReservationService())->adminScanCheckInOrCccd($hotelId, $input, (int) ($user['id'] ?? 0));
+            return $this->respondSuccess($data, 'Đã kiểm tra thông tin QR / CCCD thành công.');
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 422);
+        }
+    }
+
     public function adminList(): ResponseInterface
     {
         $hotelId = $this->getCurrentHotelId();

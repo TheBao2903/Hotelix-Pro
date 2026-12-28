@@ -531,16 +531,23 @@ export const RoomsPage: React.FC = () => {
 
                     {occupied && (
                       <div className="pt-2.5 border-t border-indigo-200/70 dark:border-indigo-800/60 text-xs space-y-1.5">
-                        <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                          {room.activeStay.guestName}
+                        <div className="font-semibold text-slate-800 dark:text-slate-100 truncate flex items-center justify-between gap-1">
+                          <span className="truncate">{room.activeStay.guestName}</span>
+                          {room.activeStay.checkoutRequestedAt && (
+                            <Tag color="orange" className="m-0 text-[10px] shrink-0">
+                              Báo trả phòng
+                            </Tag>
+                          )}
                         </div>
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
-                            <KeyRound className="w-3 h-3 text-indigo-500" /> PIN
+                            <KeyRound className="w-3 h-3 text-indigo-500" /> App / Cửa
                           </span>
                           <div className="flex items-center gap-1">
                             <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
-                              {pinVisible ? room.activeStay.pinCode : '••••'}
+                              {pinVisible
+                                ? `${room.activeStay.pinCode}${room.activeStay.doorPin ? ` · ${room.activeStay.doorPin}` : ''}`
+                                : '••••'}
                             </span>
                             <Tooltip title={pinVisible ? 'Ẩn mã PIN' : 'Hiện mã PIN'}>
                               <button

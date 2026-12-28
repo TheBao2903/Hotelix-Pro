@@ -16,7 +16,8 @@ Options -Indexes
 
     RewriteRule ^(app|system|writable|database|\.git) - [F,L]
 
-    RewriteCond %{REQUEST_URI} !/public/
+    RewriteRule ^public/ - [L]
+
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^(.*)$ public/$1 [L,QSA]

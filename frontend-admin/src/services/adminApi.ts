@@ -26,6 +26,11 @@ export const adminApi = {
       method: 'POST',
       body: JSON.stringify({ paymentMethod }),
     }),
+  redeemServicePass: (code: string) =>
+    api<any>('/admin/requests/redeem-pass', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
 
   listReviews: (onlyAlerts = false) => api<any[]>(`/admin/reviews${onlyAlerts ? '?only_alerts=1' : ''}`),
   resolveReview: (id: number) => api<any>(`/admin/reviews/${id}/resolve`, { method: 'POST' }),
@@ -67,6 +72,11 @@ export const adminApi = {
     api<any>(`/admin/reservations/${id}/check-in`, {
       method: 'POST',
       body: JSON.stringify({ roomId }),
+    }),
+  scanReservationQr: (payload: { code?: string; cccdQr?: string; autoCheckIn?: boolean; roomId?: number }) =>
+    api<any>('/admin/reservations/scan-qr', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   listServices: (params: Record<string, any> = {}) => api<any>(`/admin/services${toQuery(params)}`),

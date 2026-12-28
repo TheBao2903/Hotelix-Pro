@@ -1,10 +1,20 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Card, Button, Input, Select, Space, Tag, Popconfirm, QRCode, Empty, Skeleton, Tooltip } from 'antd';
-import { Printer, RefreshCw, ExternalLink, Copy, Search, RotateCw } from 'lucide-react';
+import { Card, Button, Input, Select, Space, Tag, Popconfirm, QRCode, Empty, Skeleton, Tooltip, Modal, Form } from 'antd';
+import { Printer, RefreshCw, ExternalLink, Copy, Search, RotateCw, Plus } from 'lucide-react';
 import { adminApi } from '@/services/adminApi';
 import { useToast } from '@/context/ToastContext';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { printQrStandeeCard } from '@/utils/printReceipt';
+
+function resolveClientQrUrl(qrPath: string, fallbackUrl: string): string {
+  if (typeof window === 'undefined') return fallbackUrl;
+  const pathname = window.location.pathname;
+  if (pathname.includes('/admin')) {
+    const base = pathname.split('/admin')[0];
+    return `${window.location.origin}${base}/client/#${qrPath}`;
+  }
+  return fallbackUrl;
+}
 
 export const QrStudioPage: React.FC = () => {
   const { showToast } = useToast();
@@ -16,6 +26,9 @@ export const QrStudioPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedQuery = useDebouncedValue(searchQuery, 300);
   const [rotatingId, setRotatingId] = useState<number | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [form] = Form.useForm();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -79,6 +92,23 @@ export const QrStudioPage: React.FC = () => {
     });
   };
 
+  const handleCreateLocation = async () => {
+    try {
+      const values = await form.validateFields();
+      setCreating(true);
+      await adminApi.createQrLocation(values);
+      showToast('success', 'Đã tạo điểm QR mới thành công');
+      setCreateOpen(false);
+      form.resetFields();
+      load();
+    } catch (e: any) {
+      if (e?.errorFields) return;
+      showToast('error', 'Tạo điểm QR thất bại', (e as Error).message);
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const zones = cachedZones.length > 0 ? cachedZones : data.zones || [];
   const items = data.items || [];
 
@@ -87,6 +117,9 @@ export const QrStudioPage: React.FC = () => {
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-bold text-slate-900 dark:text-white m-0">QR Studio</h1>
         <Space wrap>
+          <Button icon={<Plus className="w-3.5 h-3.5" />} onClick={() => setCreateOpen(true)}>
+            Thêm QR Bàn / Khu vực
+          </Button>
           <Button icon={<RefreshCw className="w-3.5 h-3.5" />} loading={loading} onClick={load}>
             Làm mới
           </Button>
@@ -143,89 +176,141 @@ export const QrStudioPage: React.FC = () => {
         </Card>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {items.map((item: any) => (
-            <div
-              key={item.id}
-              className="print-card rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden flex flex-col justify-between break-inside-avoid"
-            >
-              <div className="bg-[#1B3B32] text-white px-5 py-4 text-center">
-                <p className="text-[10px] tracking-[0.2em] uppercase text-[#DFC078] font-semibold m-0">
-                  {data.hotel?.name || 'HOTELIX ĐÀ LẠT'}
-                </p>
-                <p className="text-lg font-bold mt-1 m-0">{item.displayNameVi}</p>
-                <p className="text-[11px] text-white/80 m-0">{item.roomTypeName}</p>
-              </div>
+          {items.map((item: any) => {
+            const liveUrl = resolveClientQrUrl(item.qrPath, item.qrUrl);
+            const subtitle =
+              item.locationType === 'restaurant_table'
+                ? 'Quét gọi món & Thanh toán VietQR tại bàn'
+                : item.roomNumber === 'LOBBY'
+                  ? 'Quét đặt phòng trống & Tự Check-in 1 chạm'
+                  : 'Gọi món · Tiện ích · Dọn phòng';
+            return (
+              <div
+                key={item.id}
+                className="print-card rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden flex flex-col justify-between break-inside-avoid"
+              >
+                <div className="bg-[#1B3B32] text-white px-5 py-4 text-center">
+                  <p className="text-[10px] tracking-[0.2em] uppercase text-[#DFC078] font-semibold m-0">
+                    {data.hotel?.name || 'HOTELIX ĐÀ LẠT'}
+                  </p>
+                  <p className="text-lg font-bold mt-1 m-0">{item.displayNameVi}</p>
+                  <p className="text-[11px] text-white/80 m-0">{item.roomTypeName}</p>
+                </div>
 
-              <div className="p-5 flex flex-col items-center gap-3 text-center">
-                <div
-                  data-qr-room={item.id}
-                  className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-white"
-                >
-                  <QRCode value={item.qrUrl} type="svg" size={156} bordered={false} bgColor="#ffffff" color="#152E27" />
+                <div className="p-5 flex flex-col items-center gap-3 text-center">
+                  <div
+                    data-qr-room={item.id}
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-white"
+                  >
+                    <QRCode value={liveUrl} type="svg" size={156} bordered={false} bgColor="#ffffff" color="#152E27" />
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-slate-300">
+                    <div>{subtitle}</div>
+                    {data.hotel?.wifiSsid && (
+                      <div className="text-[11px] mt-1 font-medium text-slate-700 dark:text-slate-200">
+                        Wi-Fi: {data.hotel.wifiSsid} · MK: {data.hotel.wifiPassword}
+                      </div>
+                    )}
+                  </div>
+                  <div className="no-print flex flex-wrap justify-center gap-1.5">
+                    <Tag className="m-0">{item.zoneName}</Tag>
+                    {item.locationType === 'restaurant_table' && (
+                      <Tag color="gold" className="m-0">
+                        Bàn nhà hàng
+                      </Tag>
+                    )}
+                    {item.roomNumber === 'LOBBY' && (
+                      <Tag color="green" className="m-0">
+                        Quầy Tự Phục Vụ
+                      </Tag>
+                    )}
+                    {item.isOccupied && (
+                      <Tag color="geekblue" className="m-0">
+                        Đang có khách
+                      </Tag>
+                    )}
+                  </div>
                 </div>
-                <div className="text-xs text-slate-600 dark:text-slate-300">
-                  <div>Gọi món · Tiện ích · Dọn phòng</div>
-                  {data.hotel?.wifiSsid && (
-                    <div className="text-[11px] mt-1 font-medium text-slate-700 dark:text-slate-200">
-                      Wi-Fi: {data.hotel.wifiSsid} · MK: {data.hotel.wifiPassword}
-                    </div>
-                  )}
-                </div>
-                <div className="no-print flex flex-wrap justify-center gap-1.5">
-                  <Tag className="m-0">{item.zoneName}</Tag>
-                  {item.isOccupied && (
-                    <Tag color="geekblue" className="m-0">
-                      Đang có khách
-                    </Tag>
-                  )}
-                </div>
-              </div>
 
-              <div className="no-print px-3.5 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-1.5 bg-slate-50/70 dark:bg-slate-950/50">
-                <Space size={4}>
-                  <Tooltip title="Sao chép đường dẫn">
-                    <Button
-                      size="small"
-                      aria-label={`Sao chép đường dẫn QR ${item.displayNameVi}`}
-                      icon={<Copy className="w-3.5 h-3.5" />}
-                      onClick={() => copyLink(item.qrUrl)}
-                    />
-                  </Tooltip>
-                  <Tooltip title="In thẻ phòng này">
-                    <Button
-                      size="small"
-                      aria-label={`In thẻ QR ${item.displayNameVi}`}
-                      icon={<Printer className="w-3.5 h-3.5" />}
-                      onClick={() => handlePrintSingle(item)}
-                    />
-                  </Tooltip>
-                  <Tooltip title="Mở thử cổng QR">
-                    <Button
-                      size="small"
-                      aria-label={`Mở thử cổng QR ${item.displayNameVi}`}
-                      href={item.qrUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      icon={<ExternalLink className="w-3.5 h-3.5" />}
-                    />
-                  </Tooltip>
-                </Space>
-                <Popconfirm
-                  title="Đổi mã QR bảo mật mới?"
-                  description="Mã QR cũ in trên giấy sẽ bị vô hiệu ngay lập tức và cần in lại standee cho phòng này."
-                  okText="Đổi mã"
-                  cancelText="Hủy"
-                  onConfirm={() => handleRotate(item.id)}
-                >
-                  <Button size="small" loading={rotatingId === item.id} icon={<RotateCw className="w-3.5 h-3.5" />}>
-                    Đổi mã
-                  </Button>
-                </Popconfirm>
+                <div className="no-print px-3.5 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-1.5 bg-slate-50/70 dark:bg-slate-950/50">
+                  <Space size={4}>
+                    <Tooltip title="Sao chép đường dẫn">
+                      <Button
+                        size="small"
+                        aria-label={`Sao chép đường dẫn QR ${item.displayNameVi}`}
+                        icon={<Copy className="w-3.5 h-3.5" />}
+                        onClick={() => copyLink(liveUrl)}
+                      />
+                    </Tooltip>
+                    <Tooltip title="In thẻ phòng này">
+                      <Button
+                        size="small"
+                        aria-label={`In thẻ QR ${item.displayNameVi}`}
+                        icon={<Printer className="w-3.5 h-3.5" />}
+                        onClick={() => handlePrintSingle(item)}
+                      />
+                    </Tooltip>
+                    <Tooltip title="Mở thử cổng QR">
+                      <Button
+                        size="small"
+                        aria-label={`Mở thử cổng QR ${item.displayNameVi}`}
+                        href={liveUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        icon={<ExternalLink className="w-3.5 h-3.5" />}
+                      />
+                    </Tooltip>
+                  </Space>
+                  <Popconfirm
+                    title="Đổi mã QR bảo mật mới?"
+                    description="Mã QR cũ in trên giấy sẽ bị vô hiệu ngay lập tức và cần in lại standee cho phòng này."
+                    okText="Đổi mã"
+                    cancelText="Hủy"
+                    onConfirm={() => handleRotate(item.id)}
+                  >
+                    <Button size="small" loading={rotatingId === item.id} icon={<RotateCw className="w-3.5 h-3.5" />}>
+                      Đổi mã
+                    </Button>
+                  </Popconfirm>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      <Modal
+        open={createOpen}
+        title="Tạo điểm QR mới (Bàn nhà hàng / Khu vực)"
+        okText="Tạo mã QR"
+        cancelText="Hủy"
+        confirmLoading={creating}
+        onOk={handleCreateLocation}
+        onCancel={() => setCreateOpen(false)}
+      >
+        <Form form={form} layout="vertical" initialValues={{ locationType: 'restaurant_table', zoneId: zones[zones.length - 1]?.id }}>
+          <Form.Item name="locationType" label="Loại điểm QR" rules={[{ required: true }]}>
+            <Select
+              options={[
+                { value: 'restaurant_table', label: 'Bàn Nhà Hàng (Khách vãng lai & Lưu trú)' },
+                { value: 'common_area', label: 'Khu vực chung (Sảnh / Spa / Hồ bơi)' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="zoneId" label="Thuộc khu vực / tầng" rules={[{ required: true, message: 'Vui lòng chọn khu vực' }]}>
+            <Select options={zones.map((z: any) => ({ value: z.id, label: z.name }))} />
+          </Form.Item>
+          <Form.Item name="roomNumber" label="Mã vị trí (VD: T05)" rules={[{ required: true, message: 'Vui lòng nhập mã vị trí' }]}>
+            <Input placeholder="T05" />
+          </Form.Item>
+          <Form.Item name="displayNameVi" label="Tên hiển thị (Tiếng Việt)" rules={[{ required: true, message: 'Vui lòng nhập tên hiển thị' }]}>
+            <Input placeholder="Bàn Nhà Hàng 05" />
+          </Form.Item>
+          <Form.Item name="displayNameEn" label="Tên hiển thị (Tiếng Anh)">
+            <Input placeholder="Restaurant Table 05" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 };

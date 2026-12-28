@@ -31,7 +31,16 @@ import {
   Download,
   XCircle,
   MessageSquare,
+  KeyRound,
+  LogOut,
+  Zap,
+  ExternalLink,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Smartphone,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { hotelService } from '@/services/hotelService';
 import { ApiError } from '@/services/api';
 import { useGuestSession } from '@/context/GuestSessionContext';
@@ -69,7 +78,8 @@ const PROGRESS_STEPS = ['pending', 'accepted', 'in_progress', 'completed'] as co
 export const GuestQrAppPage: React.FC = () => {
   const { qrToken = '' } = useParams<{ hotelSlug: string; qrToken: string }>();
   const { t, i18n } = useTranslation();
-  const { getSessionToken, saveSession, clearSession } = useGuestSession();
+  const isEn = i18n.language.startsWith('en');
+  const { activeSession, getSessionToken, saveSession, clearSession } = useGuestSession();
   const { items: cartItems, totalCount, subtotal, addItem, updateQty, getServiceQty, setScopeKey } = useCart();
   const { showToast } = useToast();
 
@@ -83,6 +93,14 @@ export const GuestQrAppPage: React.FC = () => {
   const [selectedOptions, setSelectedOptions] = useState<Record<number, ServiceOption | null>>({});
 
   const [orders, setOrders] = useState<GuestServiceRequest[]>([]);
+  const [walkInOrders, setWalkInOrders] = useState<GuestServiceRequest[]>(() => {
+    try {
+      const raw = localStorage.getItem('hotelix_walkin_orders');
+      return raw ? (JSON.parse(raw) as GuestServiceRequest[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [folioSummary, setFolioSummary] = useState({ total: 0, paid: 0, balance: 0 });
   const [cancellingCode, setCancellingCode] = useState<string | null>(null);
@@ -92,12 +110,16 @@ export const GuestQrAppPage: React.FC = () => {
   const [wifiOpen, setWifiOpen] = useState(false);
   const [breakfastOpen, setBreakfastOpen] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [roomNumberInput, setRoomNumberInput] = useState('305');
   const [pinInput, setPinInput] = useState('4829');
   const [verifyingPin, setVerifyingPin] = useState(false);
+  const [showDoorPin, setShowDoorPin] = useState(false);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [payingOrderCode, setPayingOrderCode] = useState<string | null>(null);
   const [reviewOrderCode, setReviewOrderCode] = useState<string | null>(null);
   const [qrOrderModal, setQrOrderModal] = useState<GuestServiceRequest | null>(null);
 
-  const sessionToken = getSessionToken(qrToken);
+  const sessionToken = getSessionToken(qrToken) || activeSession?.sessionToken || '';
 
   useEffect(() => {
     if (qrToken) {
@@ -177,6 +199,17 @@ export const GuestQrAppPage: React.FC = () => {
     }
   }, [activeTab, bootstrap?.stay.isCheckedIn, loadOrders]);
 
+  useEffect(() => {
+    if (!bootstrap) return;
+    if (bootstrap.portalMode === 'restaurant_hub') {
+      setPricingGroup('paid');
+      setSelectedCat('fnb');
+      setActiveTab('services');
+    } else {
+      setActiveTab('home');
+    }
+  }, [bootstrap?.room.qrToken, bootstrap?.portalMode]);
+
   const handleVerifyPin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^\d{4}$/.test(pinInput.trim())) {
@@ -185,7 +218,12 @@ export const GuestQrAppPage: React.FC = () => {
     }
     setVerifyingPin(true);
     try {
-      const res = await hotelService.verifyRoomPin({ qrToken, pinCode: pinInput.trim() });
+      const isRoomPortal = bootstrap?.room.locationType === 'room';
+      const res = await hotelService.verifyRoomPin(
+        isRoomPortal
+          ? { qrToken, pinCode: pinInput.trim() }
+          : { roomNumber: roomNumberInput.trim(), pinCode: pinInput.trim(), hotelSlug: bootstrap?.hotel.slug || 'hotelix' }
+      );
       saveSession({
         sessionToken: res.sessionToken,
         qrToken: res.qrToken,
@@ -201,6 +239,73 @@ export const GuestQrAppPage: React.FC = () => {
     } finally {
       setVerifyingPin(false);
     }
+  };
+
+  const handleDemoPayModalOrder = async (ord: GuestServiceRequest) => {
+    setPayingOrderCode(ord.requestCode);
+    try {
+      const updated = await hotelService.confirmRequestDemoPayment(ord.requestCode);
+      setQrOrderModal(updated);
+      setWalkInOrders((prev) => {
+        const next = prev.map((it) => (it.requestCode === updated.requestCode ? updated : it));
+        try {
+          localStorage.setItem('hotelix_walkin_orders', JSON.stringify(next));
+        } catch {
+          return next;
+        }
+        return next;
+      });
+      await loadOrders();
+      showToast(isEn ? 'Paid via VietQR! Service QR Pass is active.' : 'Đã xác nhận thanh toán VietQR & cấp Mã QR dịch vụ!', 'success');
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+    } finally {
+      setPayingOrderCode(null);
+    }
+  };
+
+  const handleExpressCheckout = async (demoSettleFolio: boolean) => {
+    setCheckingOut(true);
+    try {
+      const res = await hotelService.requestExpressCheckout({ qrToken, demoSettleFolio }, sessionToken || undefined);
+      setFolioSummary({
+        total: res.folioTotal,
+        paid: res.folioPaid,
+        balance: res.folioBalance,
+      });
+      await loadBootstrap(true);
+      await loadOrders();
+      showToast(
+        demoSettleFolio
+          ? isEn
+            ? 'Balance settled & Express Check-out notified to Front Desk!'
+            : 'Đã tất toán công nợ & báo Lễ tân chuẩn bị trả phòng!'
+          : isEn
+          ? 'Express Check-out sent to Front Desk!'
+          : 'Đã gửi yêu cầu chuẩn bị trả phòng tới Lễ tân!',
+        'success'
+      );
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+    } finally {
+      setCheckingOut(false);
+    }
+  };
+
+  const persistWalkInOrders = (created: GuestServiceRequest[]) => {
+    setWalkInOrders((prev) => {
+      const map = new Map<string, GuestServiceRequest>();
+      for (const item of [...created, ...prev]) {
+        map.set(item.requestCode, item);
+      }
+      const merged = Array.from(map.values()).slice(0, 20);
+      try {
+        localStorage.setItem('hotelix_walkin_orders', JSON.stringify(merged));
+      } catch {
+        return merged;
+      }
+      return merged;
+    });
   };
 
   const handleCancelOrder = async (requestCode: string) => {
@@ -269,18 +374,34 @@ export const GuestQrAppPage: React.FC = () => {
     );
   }
 
-  const { hotel, utilities, room, stay, categories, vouchers, compendium } = bootstrap;
+  const { hotel, utilities, room, stay, categories, vouchers, compendium, portalMode, restaurantTables = [] } = bootstrap;
+  const isWalkInPortal = room.locationType !== 'room';
   const roomDisplay = pickLocalized(room as unknown as Record<string, unknown>, 'displayName', i18n.language);
   const roomTypeDisplay = pickLocalized(room as unknown as Record<string, unknown>, 'roomTypeName', i18n.language);
   const zoneDisplay = pickLocalized(room as unknown as Record<string, unknown>, 'zoneName', i18n.language);
 
   const paidCategories = categories.filter((c) => c.pricingGroup === 'paid');
   const freeCategories = categories.filter((c) => c.pricingGroup === 'free');
-  const openOrdersCount = orders.filter((o) => !['completed', 'cancelled'].includes(o.status)).length;
+  const displayOrders = stay.isCheckedIn && stay.isVerified ? orders : walkInOrders;
+  const openOrdersCount = displayOrders.filter((o) => !['completed', 'cancelled'].includes(o.status)).length;
   const serviceVoucher = vouchers.find((v) => v.appliesTo === 'service' || v.appliesTo === 'all');
+  const currentLiveUrl = typeof window !== 'undefined' ? window.location.href : '';
 
   return (
-    <div className="min-h-screen bg-surface-warm flex justify-center">
+    <div className="min-h-screen bg-surface-warm flex justify-center relative">
+      {currentLiveUrl && (
+        <aside className="hidden xl:flex fixed right-8 top-8 z-20 flex-col items-center gap-2 rounded-2xl bg-surface-card border border-border-hairline p-4 shadow-sm w-48 text-center">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>{isEn ? 'Scan on Mobile' : 'Quét mở trên điện thoại'}</span>
+          </div>
+          <div className="rounded-xl bg-white p-2 border border-border-hairline">
+            <QRCodeSVG value={currentLiveUrl} size={132} level="M" fgColor="#1B3B32" bgColor="#FFFFFF" />
+          </div>
+          <p className="text-[11px] text-on-surface-muted leading-snug">{roomDisplay}</p>
+        </aside>
+      )}
+
       <div className="w-full max-w-[480px] min-h-screen bg-surface shadow-sm relative flex flex-col pb-32">
         <header className="bg-primary text-white px-5 pt-4 pb-6 rounded-b-2xl">
           <div className="flex items-center justify-between gap-2 mb-4">
@@ -325,18 +446,37 @@ export const GuestQrAppPage: React.FC = () => {
                 {zoneDisplay}
               </p>
               <p className="text-xs text-white/95 mt-2 font-medium">
-                {t('guestQr.welcome')}, {stay.guestName || t('guestQr.guestDefault')}
+                {stay.isVerified && stay.roomNumber
+                  ? `${isEn ? 'Room' : 'Phòng'} ${stay.roomNumber} · ${stay.guestName || t('guestQr.guestDefault')}`
+                  : `${t('guestQr.welcome')}, ${stay.guestName || t('guestQr.guestDefault')}`}
               </p>
+              {stay.isVerified && stay.doorPin && (
+                <div className="mt-2 inline-flex items-center gap-2 rounded-lg bg-white/10 border border-white/15 px-2.5 py-1 text-[11px]">
+                  <KeyRound className="w-3.5 h-3.5 text-accent" />
+                  <span className="text-white/80">{isEn ? 'Door PIN:' : 'PIN mở cửa:'}</span>
+                  <span className="font-mono font-bold text-accent tracking-wider">
+                    {showDoorPin ? stay.doorPin : '••••••'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowDoorPin((v) => !v)}
+                    aria-label="Toggle door PIN"
+                    className="text-white/80 hover:text-white"
+                  >
+                    {showDoorPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              )}
             </div>
 
-            {stay.isCheckedIn && utilities.requireRoomPin && !stay.isVerified && (
+            {((stay.isCheckedIn && utilities.requireRoomPin && !stay.isVerified) || (isWalkInPortal && !stay.isVerified)) && (
               <button
                 type="button"
                 onClick={() => setPinModalOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md btn-champagne text-xs font-semibold shrink-0"
               >
                 <Lock className="w-3.5 h-3.5" />
-                <span>{t('guestQr.verifyPinBtnLabel')}</span>
+                <span>{isWalkInPortal ? (isEn ? 'Room PIN' : 'Nhập PIN phòng') : t('guestQr.verifyPinBtnLabel')}</span>
               </button>
             )}
           </div>
@@ -381,14 +521,105 @@ export const GuestQrAppPage: React.FC = () => {
         </div>
 
         <main className="flex-1 px-4 pt-5 space-y-6">
-          {!stay.isCheckedIn && (
-            <div className="rounded-xl border border-accent/60 bg-accent-soft p-4 text-xs text-on-surface leading-relaxed">
-              {t('guestQr.roomVacantNotice')}
+          {!stay.isCheckedIn && !isWalkInPortal && (
+            <div className="rounded-xl border border-accent/60 bg-accent-soft p-4 space-y-2.5 text-xs text-on-surface leading-relaxed">
+              <p>{t('guestQr.roomVacantNotice')}</p>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  to="/walk-in"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-primary text-white font-semibold"
+                >
+                  <Zap className="w-3.5 h-3.5 text-accent" />
+                  <span>{isEn ? 'Book Vacant Room (1-Tap)' : 'Đặt phòng trống tại quầy ngay'}</span>
+                </Link>
+                <Link
+                  to="/checkin"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-border-hairline bg-surface-card font-semibold text-on-surface"
+                >
+                  <QrCode className="w-3.5 h-3.5 text-primary" />
+                  <span>{isEn ? 'Self Check-in' : 'Tự Check-in bằng QR'}</span>
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {isWalkInPortal && !stay.isVerified && (
+            <div className="rounded-xl border border-primary/25 bg-primary-tint/50 p-3.5 flex items-center justify-between gap-3 text-xs">
+              <div className="min-w-0">
+                <p className="font-semibold text-primary">
+                  {portalMode === 'restaurant_hub'
+                    ? isEn
+                      ? 'Walk-in Dining · Direct VietQR Checkout'
+                      : 'Khách vãng lai · Gọi món & Thanh toán VietQR tại bàn'
+                    : isEn
+                    ? 'Self-Service Hotel QR Hub'
+                    : 'Trung tâm Tự Đặt Phòng & Dịch Vụ 1 chạm'}
+                </p>
+                <p className="text-on-surface-muted mt-0.5 leading-snug">
+                  {isEn
+                    ? 'Staying in a room? Enter your 4-digit Room PIN once to unlock all services & charge to room.'
+                    : 'Đã nhận phòng? Nhập PIN 4 số 1 lần để dùng toàn bộ dịch vụ & ghi sổ phòng.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPinModalOpen(true)}
+                className="px-3 py-2 rounded-lg bg-primary text-white font-semibold shrink-0"
+              >
+                {isEn ? 'Enter PIN' : 'Nhập PIN'}
+              </button>
             </div>
           )}
 
           {activeTab === 'home' && (
             <div className="space-y-6 animate-step">
+              {isWalkInPortal && (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-display text-lg font-semibold text-on-surface">
+                      {isEn ? 'Quick Self-Service' : 'Tự phục vụ nhanh 1 chạm'}
+                    </h2>
+                    <span className="text-[11px] font-semibold text-primary bg-primary-tint px-2.5 py-0.5 rounded-full">
+                      24/7 Auto
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Link
+                      to="/walk-in"
+                      className="rounded-xl bg-primary text-white p-4 space-y-2 hover:bg-primary-hover transition-colors"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-white/15 flex items-center justify-center">
+                        <Zap className="w-4 h-4 text-accent" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold leading-snug">
+                          {isEn ? 'Book Vacant Room' : 'Đặt phòng trống ngay'}
+                        </p>
+                        <p className="text-[11px] text-white/80 mt-0.5 leading-snug">
+                          {isEn ? 'Pick room, pay & get Door PIN' : 'Chọn phòng, trả QR & nhận PIN cửa'}
+                        </p>
+                      </div>
+                    </Link>
+
+                    <Link
+                      to="/checkin"
+                      className="rounded-xl bg-surface-card border border-accent/70 p-4 space-y-2 hover:border-primary/50 transition-colors"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-accent-soft text-accent-ink flex items-center justify-center">
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-on-surface leading-snug">
+                          {isEn ? 'Self Check-in QR' : 'Tự Check-in bằng QR'}
+                        </p>
+                        <p className="text-[11px] text-on-surface-muted mt-0.5 leading-snug">
+                          {isEn ? 'Booked online? Unlock room now' : 'Đã đặt online? Nhận phòng ngay'}
+                        </p>
+                      </div>
+                    </Link>
+                  </div>
+                </section>
+              )}
               {serviceVoucher && (
                 <div className="rounded-xl border border-accent/60 bg-accent-soft px-4 py-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-start gap-2.5 min-w-0">
@@ -690,34 +921,83 @@ export const GuestQrAppPage: React.FC = () => {
                 </div>
               ) : (
                 <>
-                  <div className="rounded-xl bg-primary text-white p-4 grid grid-cols-3 gap-2">
-                    <div className="flex flex-col justify-between">
-                      <p className="text-[11px] text-white/80 leading-snug">{t('guestQr.folioSummary')}</p>
-                      <p className="text-sm sm:text-base font-semibold tabular-nums mt-1.5">
-                        {formatVnd(folioSummary.total, i18n.language)}
-                      </p>
-                    </div>
-                    <div className="flex flex-col justify-between text-center">
-                      <p className="text-[11px] text-white/80 leading-snug">{t('guestQr.folioPaid')}</p>
-                      <p className="text-sm sm:text-base font-semibold tabular-nums mt-1.5 text-white/95">
-                        {formatVnd(folioSummary.paid, i18n.language)}
-                      </p>
-                    </div>
-                    <div className="flex flex-col justify-between text-right">
-                      <p className="text-[11px] text-white/80 leading-snug">{t('guestQr.folioBalance')}</p>
-                      <p className="text-sm sm:text-base font-semibold text-accent tabular-nums mt-1.5">
-                        {formatVnd(folioSummary.balance, i18n.language)}
-                      </p>
-                    </div>
-                  </div>
+                  {stay.isCheckedIn && stay.isVerified && (
+                    <>
+                      <div className="rounded-xl bg-primary text-white p-4 grid grid-cols-3 gap-2">
+                        <div className="flex flex-col justify-between">
+                          <p className="text-[11px] text-white/80 leading-snug">{t('guestQr.folioSummary')}</p>
+                          <p className="text-sm sm:text-base font-semibold tabular-nums mt-1.5">
+                            {formatVnd(folioSummary.total, i18n.language)}
+                          </p>
+                        </div>
+                        <div className="flex flex-col justify-between text-center">
+                          <p className="text-[11px] text-white/80 leading-snug">{t('guestQr.folioPaid')}</p>
+                          <p className="text-sm sm:text-base font-semibold tabular-nums mt-1.5 text-white/95">
+                            {formatVnd(folioSummary.paid, i18n.language)}
+                          </p>
+                        </div>
+                        <div className="flex flex-col justify-between text-right">
+                          <p className="text-[11px] text-white/80 leading-snug">{t('guestQr.folioBalance')}</p>
+                          <p className="text-sm sm:text-base font-semibold text-accent tabular-nums mt-1.5">
+                            {formatVnd(folioSummary.balance, i18n.language)}
+                          </p>
+                        </div>
+                      </div>
 
-                  {orders.length === 0 ? (
+                      <div className="rounded-xl border border-border-hairline bg-surface-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-xs space-y-0.5">
+                          <p className="font-semibold text-on-surface flex items-center gap-1.5">
+                            <LogOut className="w-3.5 h-3.5 text-primary" />
+                            <span>{isEn ? 'Express Check-out' : 'Báo chuẩn bị trả phòng nhanh'}</span>
+                          </p>
+                          <p className="text-on-surface-muted leading-relaxed">
+                            {stay.checkoutRequestedAt
+                              ? isEn
+                                ? 'Front desk notified. Thank you for staying with us!'
+                                : 'Đã báo Lễ tân kiểm tra phòng trả nhanh. Cảm ơn quý khách!'
+                              : folioSummary.balance > 0
+                              ? isEn
+                                ? 'Settle your room balance in 1 tap before heading to lobby.'
+                                : 'Tất toán nhanh công nợ phòng bằng VietQR để trả phòng không phải chờ.'
+                              : isEn
+                              ? 'Your balance is 0đ. Notify reception for instant check-out.'
+                              : 'Công nợ đã 0đ. Bấm báo trả phòng để Lễ tân chốt nhanh.'}
+                          </p>
+                        </div>
+                        {!stay.checkoutRequestedAt ? (
+                          <button
+                            type="button"
+                            disabled={checkingOut}
+                            onClick={() => handleExpressCheckout(folioSummary.balance > 0)}
+                            className="px-3.5 py-2.5 rounded-lg btn-champagne text-xs font-semibold shrink-0 disabled:opacity-60"
+                          >
+                            {checkingOut
+                              ? '...'
+                              : folioSummary.balance > 0
+                              ? isEn
+                                ? 'Settle & Request Check-out'
+                                : 'Tất toán Demo & Báo trả phòng'
+                              : isEn
+                              ? 'Request Check-out'
+                              : 'Báo trả phòng ngay'}
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-primary-tint text-primary text-xs font-semibold shrink-0">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>{isEn ? 'Notified' : 'Đã báo Lễ tân'}</span>
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {displayOrders.length === 0 ? (
                     <div className="rounded-xl border border-border-hairline bg-surface-card p-6 text-center text-xs text-on-surface-muted">
                       {t('guestQr.emptyOrders')}
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {orders.map((ord) => {
+                      {displayOrders.map((ord) => {
                         const deptLabel = t(`guestQr.departments.${ord.departmentCode}` as never, {
                           defaultValue: ord.departmentCode,
                         });
@@ -840,6 +1120,16 @@ export const GuestQrAppPage: React.FC = () => {
                                     <QrCode className="w-3.5 h-3.5" />
                                     <span>{t('guestQr.openVietQrBtn')}</span>
                                   </button>
+                                )}
+
+                                {(ord.passQrToken || ord.paymentStatus === 'paid') && ord.status !== 'cancelled' && (
+                                  <Link
+                                    to={`/pass/${ord.passQrToken || ord.requestCode}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-primary-tint text-primary text-xs font-semibold hover:bg-primary hover:text-white transition-colors"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    <span>{isEn ? 'QR Pass' : 'Thẻ QR'}</span>
+                                  </Link>
                                 )}
 
                                 {ord.status === 'pending' && (
@@ -976,19 +1266,27 @@ export const GuestQrAppPage: React.FC = () => {
           isVerified={stay.isVerified}
           isCheckedIn={stay.isCheckedIn}
           requireRoomPin={utilities.requireRoomPin}
+          allowWalkIn={isWalkInPortal}
+          defaultTableLabel={room.locationType === 'restaurant_table' ? room.displayNameVi : ''}
+          restaurantTables={restaurantTables}
+          demoPaymentEnabled={utilities.demoPaymentEnabled !== false}
           vouchers={vouchers}
           initialVoucherCode={cartVoucherPreset}
           onVerified={(token, guestName) => {
             saveSession({
               sessionToken: token,
               qrToken,
-              roomNumber: room.roomNumber,
+              roomNumber: stay.roomNumber || room.roomNumber,
               guestName,
             });
             loadBootstrap(true);
           }}
-          onOrderCreated={() => {
-            loadOrders();
+          onOrderCreated={(created, wasWalkIn) => {
+            if (wasWalkIn) {
+              persistWalkInOrders(created);
+            } else {
+              loadOrders();
+            }
             setActiveTab('orders');
           }}
         />
@@ -1075,13 +1373,47 @@ export const GuestQrAppPage: React.FC = () => {
           maxWidthClass="max-w-sm"
         >
           <form onSubmit={handleVerifyPin} className="p-5 space-y-4">
+            {isWalkInPortal && (
+              <div>
+                <label className="block text-xs font-medium text-on-surface-muted mb-1">
+                  {t('qrAccess.roomNumberLabel')}
+                </label>
+                <input
+                  type="text"
+                  value={roomNumberInput}
+                  onChange={(e) => setRoomNumberInput(e.target.value)}
+                  placeholder="305"
+                  className="w-full rounded-md border border-border-hairline bg-surface px-3.5 py-2.5 text-sm font-semibold text-on-surface focus:border-primary"
+                />
+              </div>
+            )}
             <PinInput
               value={pinInput}
               onChange={setPinInput}
               labelPrefix={t('qrAccess.pinLabel')}
               idPrefix="guest-modal-pin"
-              autoFocus
+              autoFocus={!isWalkInPortal}
             />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-on-surface-muted">{isEn ? 'Demo:' : 'Dùng nhanh:'}</span>
+              {[
+                { r: '305', p: '4829' },
+                { r: '401', p: '8416' },
+                { r: '102', p: '1942' },
+              ].map((demo) => (
+                <button
+                  key={demo.r}
+                  type="button"
+                  onClick={() => {
+                    setRoomNumberInput(demo.r);
+                    setPinInput(demo.p);
+                  }}
+                  className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-primary-tint text-primary font-semibold"
+                >
+                  P.{demo.r} · {demo.p}
+                </button>
+              ))}
+            </div>
             <button
               type="submit"
               disabled={verifyingPin}
@@ -1101,12 +1433,28 @@ export const GuestQrAppPage: React.FC = () => {
         >
           {qrOrderModal && (
             <div className="p-5 space-y-4 text-center">
-              {qrOrderModal.vietQrUrl && (
+              {qrOrderModal.vietQrUrl && qrOrderModal.paymentStatus === 'unpaid' && (
                 <img
                   src={qrOrderModal.vietQrUrl}
                   alt={`VietQR ${qrOrderModal.requestCode}`}
                   className="w-56 h-56 mx-auto rounded-lg border border-border-hairline bg-white p-2 object-contain"
                 />
+              )}
+              {qrOrderModal.paymentStatus === 'paid' && (
+                <div className="rounded-xl bg-primary-tint border border-primary/25 p-4 space-y-3">
+                  <p className="text-sm font-semibold text-primary inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{isEn ? 'Paid! Your QR Pass is active' : 'Đã thanh toán! Mã QR dịch vụ đã sẵn sàng'}</span>
+                  </p>
+                  <Link
+                    to={`/pass/${qrOrderModal.passQrToken || qrOrderModal.requestCode}`}
+                    onClick={() => setQrOrderModal(null)}
+                    className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-md bg-primary text-white text-xs font-semibold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Open Service QR Pass' : 'Mở thẻ QR Dịch Vụ'}</span>
+                  </Link>
+                </div>
               )}
               <div className="rounded-lg bg-surface border border-border-hairline p-3.5 space-y-2 text-xs text-left">
                 <div className="flex items-center justify-between">
@@ -1147,6 +1495,25 @@ export const GuestQrAppPage: React.FC = () => {
                   </>
                 )}
               </div>
+              {utilities.demoPaymentEnabled !== false && qrOrderModal.paymentStatus === 'unpaid' && (
+                <button
+                  type="button"
+                  disabled={payingOrderCode === qrOrderModal.requestCode}
+                  onClick={() => handleDemoPayModalOrder(qrOrderModal)}
+                  className="w-full py-3 rounded-md btn-champagne text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>
+                    {payingOrderCode === qrOrderModal.requestCode
+                      ? isEn
+                        ? 'Confirming...'
+                        : 'Đang xác nhận...'
+                      : isEn
+                      ? '1-Tap Demo Payment (VietQR)'
+                      : 'Mô phỏng thanh toán VietQR thành công (Demo)'}
+                  </span>
+                </button>
+              )}
               {qrOrderModal.vietQrUrl && (
                 <a
                   href={qrOrderModal.vietQrUrl}

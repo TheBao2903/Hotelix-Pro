@@ -9,7 +9,8 @@ import { onImageFallback, resolveImageUrl } from '@/utils/image';
 import type { RoomTypeItem } from '@/types/hotel';
 
 export const RoomDetailPage: React.FC = () => {
-  const { roomSlug } = useParams<{ roomSlug: string }>();
+  const { slug, roomSlug: legacyRoomSlug } = useParams<{ slug?: string; roomSlug?: string }>();
+  const roomSlug = slug || legacyRoomSlug;
   const { t, i18n } = useTranslation();
   const { data: hotelData } = useHotel();
   const [room, setRoom] = useState<RoomTypeItem | null>(null);
@@ -24,7 +25,11 @@ export const RoomDetailPage: React.FC = () => {
     : t('booking.roomPolicySummary');
 
   useEffect(() => {
-    if (!roomSlug) return;
+    if (!roomSlug) {
+      setRoom(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setActivePhotoIdx(0);
     hotelService

@@ -90,4 +90,19 @@ class ServiceRequestController extends BaseController
             return $this->respondError($e->getMessage(), 404);
         }
     }
+
+    public function redeemPass(): ResponseInterface
+    {
+        $hotelId = $this->getCurrentHotelId();
+        $user = $this->getCurrentUser() ?? [];
+        $input = $this->getRequestPayload();
+        $code = trim((string) ($input['code'] ?? $input['passQrToken'] ?? ''));
+
+        try {
+            $data = (new ServiceRequestService())->redeemPass($hotelId, $code, $user);
+            return $this->respondSuccess($data, 'Đã soát mã QR dịch vụ thành công.');
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 422);
+        }
+    }
 }
