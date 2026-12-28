@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hotelix Đà Lạt — Khách Sạn Boutique Phong Cách Châu Âu</title>
+    <meta
+      name="description"
+      content="Hotelix Đà Lạt — Biệt thự boutique 3 sao phong cách Châu Âu giữa rừng thông Đà Lạt. Đặt phòng trực tuyến, đặt trước ẩm thực & tiện ích QR ngay tại phòng."
+    />
+    <meta property="og:title" content="Hotelix Đà Lạt — Boutique Hotel & Dịch Vụ QR Phòng" />
+    <meta
+      property="og:description"
+      content="20 phòng nghỉ phong cách Châu Âu giữa rừng thông Đà Lạt, ẩm thực bản địa và tiện ích gọi dịch vụ QR ngay tại phòng."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('hotelix-client-theme');
+          if (t === 'dark') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.setAttribute('data-theme', 'dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-surface text-on-surface antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,25 @@
+Options -Indexes
+
+<FilesMatch "^\.(env|git|gitignore)|composer\.(json|lock)|spark|CLAUDE\.md|README\.md">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    Options +SymLinksIfOwnerMatch
+    RewriteEngine On
+
+    RewriteRule ^(app|system|writable|database|\.git) - [F,L]
+
+    RewriteCond %{REQUEST_URI} !/public/
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^(.*)$ public/$1 [L,QSA]
+
+    RewriteRule ^$ public/index.php [L,QSA]
+</IfModule>

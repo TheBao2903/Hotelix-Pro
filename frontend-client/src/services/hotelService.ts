@@ -1,0 +1,146 @@
+import { apiRequest } from './api';
+import type {
+  GuestQrBootstrap,
+  GuestServiceRequest,
+  HotelBootstrapData,
+  ReservationDetail,
+  RoomTypeItem,
+  ServiceCategory,
+  ServiceItem,
+} from '@/types/hotel';
+
+export const hotelService = {
+  getBootstrap(hotelSlug = 'hotelix'): Promise<HotelBootstrapData> {
+    return apiRequest<HotelBootstrapData>(`/public/hotel/${encodeURIComponent(hotelSlug)}`);
+  },
+
+  getRoomDetail(roomSlug: string, hotelSlug = 'hotelix'): Promise<RoomTypeItem> {
+    return apiRequest<RoomTypeItem>(`/public/rooms/${encodeURIComponent(roomSlug)}?hotel=${encodeURIComponent(hotelSlug)}`);
+  },
+
+  getServices(params: { pricingGroup?: string; category?: string; q?: string } = {}): Promise<{ categories: ServiceCategory[]; services: ServiceItem[] }> {
+    const query = new URLSearchParams();
+    if (params.pricingGroup) query.set('pricing_group', params.pricingGroup);
+    if (params.category) query.set('category', params.category);
+    if (params.q) query.set('q', params.q);
+    const qs = query.toString();
+    return apiRequest<{ categories: ServiceCategory[]; services: ServiceItem[] }>(`/public/services${qs ? `?${qs}` : ''}`);
+  },
+
+  checkAvailability(payload: { checkInDate: string; checkOutDate: string; guests: number; roomTypeId?: number }): Promise<{
+    checkInDate: string;
+    checkOutDate: string;
+    nights: number;
+    guests: number;
+    roomTypes: RoomTypeItem[];
+  }> {
+    return apiRequest('/public/reservations/availability', { method: 'POST', body: payload });
+  },
+
+  createReservation(payload: {
+    roomTypeId: number;
+    checkInDate: string;
+    checkOutDate: string;
+    guestsCount: number;
+    guestName: string;
+    guestPhone: string;
+    guestEmail?: string;
+    specialRequests?: string;
+    preorderedServices?: { serviceId: number; quantity: number }[];
+    voucherCode?: string;
+    paymentMethod: 'vietqr_sepay' | 'pay_at_hotel';
+  }): Promise<ReservationDetail> {
+    return apiRequest<ReservationDetail>('/public/reservations', { method: 'POST', body: payload });
+  },
+
+  lookupReservation(params: { code?: string; phone?: string }): Promise<ReservationDetail> {
+    const query = new URLSearchParams();
+    if (params.code) query.set('code', params.code);
+    if (params.phone) query.set('phone', params.phone);
+    return apiRequest<ReservationDetail>(`/public/reservations/lookup?${query.toString()}`);
+  },
+
+  applyVoucher(payload: { code: string; subtotal: number; context: 'service' | 'reservation' }): Promise<{
+    discountAmount: number;
+    finalAmount: number;
+  }> {
+    return apiRequest('/vouchers/apply', { method: 'POST', body: payload });
+  },
+
+  submitContact(payload: { fullName: string; phone: string; email?: string; message: string }): Promise<unknown> {
+    return apiRequest('/public/contact', { method: 'POST', body: payload });
+  },
+
+  askConcierge(payload: { message: string; history: { role: string; content: string }[]; lang: string }): Promise<{ reply: string; source: string }> {
+    return apiRequest('/public/chat/ask', { method: 'POST', body: payload });
+  },
+
+  resolveQr(qrToken: string, sessionToken?: string): Promise<GuestQrBootstrap> {
+    return apiRequest<GuestQrBootstrap>(`/guest/qr/${encodeURIComponent(qrToken)}`, {
+      headers: sessionToken ? { 'X-Guest-Session': sessionToken } : undefined,
+    });
+  },
+
+  verifyRoomPin(payload: { qrToken?: string; roomNumber?: string; pinCode: string; hotelSlug?: string }): Promise<{
+    sessionToken: string;
+    expiresAt: string;
+    hotelSlug: string;
+    qrToken: string;
+    roomNumber: string;
+    guestName: string;
+    stayId: number;
+  }> {
+    return apiRequest('/guest/verify-pin', { method: 'POST', body: payload });
+  },
+
+  createGuestRequests(
+    payload: {
+      qrToken?: string;
+      items: { serviceId: number; optionId?: number | null; quantity: number; note?: string }[];
+      scheduledAt?: string;
+      guestNote?: string;
+      voucherCode?: string;
+      paymentMethod: 'charge_to_room' | 'vietqr_sepay' | 'cash';
+    },
+    sessionToken?: string
+  ): Promise<{ requests: GuestServiceRequest[]; count: number }> {
+    return apiRequest('/guest/requests', {
+      method: 'POST',
+      body: payload,
+      headers: sessionToken ? { 'X-Guest-Session': sessionToken } : undefined,
+    });
+  },
+
+  getGuestRequests(sessionToken?: string, qrToken?: string): Promise<{
+    stay: {
+      stayId: number;
+      roomNumber: string;
+      guestName: string;
+      folioTotal: number;
+      folioPaid: number;
+      folioBalance: number;
+    };
+    items: GuestServiceRequest[];
+  }> {
+    const qs = qrToken ? `?qr_token=${encodeURIComponent(qrToken)}` : '';
+    return apiRequest(`/guest/requests${qs}`, {
+      headers: sessionToken ? { 'X-Guest-Session': sessionToken } : undefined,
+    });
+  },
+
+  cancelGuestRequest(requestCode: string, payload: { qrToken?: string }, sessionToken?: string): Promise<{ requestCode: string; status: string }> {
+    return apiRequest(`/guest/requests/${encodeURIComponent(requestCode)}/cancel`, {
+      method: 'POST',
+      body: payload,
+      headers: sessionToken ? { 'X-Guest-Session': sessionToken } : undefined,
+    });
+  },
+
+  submitReview(requestCode: string, payload: { rating: number; comment?: string; qrToken?: string }, sessionToken?: string): Promise<unknown> {
+    return apiRequest(`/guest/requests/${encodeURIComponent(requestCode)}/review`, {
+      method: 'POST',
+      body: payload,
+      headers: sessionToken ? { 'X-Guest-Session': sessionToken } : undefined,
+    });
+  },
+};
