@@ -247,22 +247,43 @@ export const OperationsPage: React.FC = () => {
   const rawColumns = useMemo<ColumnsType<any>>(
     () => [
       {
-        title: 'Phòng & Mã đơn',
+        title: 'Phòng / Bàn & Mã đơn',
         key: 'requestCode',
-        width: 175,
-        render: (_: any, row: any) => (
-          <div className="leading-snug">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-semibold text-slate-900 dark:text-slate-100">Phòng {row.roomNumber}</span>
-              <span className="font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                {row.requestCode}
-              </span>
+        width: 215,
+        render: (_: any, row: any) => {
+          const isTableClean = row.departmentCode === 'housekeeping' && Boolean(row.tableCode);
+          const isDineIn = Boolean(row.tableCode) && !isTableClean;
+          const isRoomDelivery = row.departmentCode === 'fnb' && row.servingMode === 'room_delivery' && !row.isWalkIn;
+          return (
+            <div className="leading-snug space-y-0.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {isTableClean ? (
+                  <Tag color="purple" className="m-0 font-semibold">
+                    Dọn Bàn {row.tableCode}
+                  </Tag>
+                ) : isDineIn ? (
+                  <Tag color={row.isWalkIn ? 'orange' : 'green'} className="m-0 font-semibold">
+                    Bàn {row.tableCode} {row.isWalkIn ? '(Vãng lai)' : `(P.${row.roomNumber})`}
+                  </Tag>
+                ) : isRoomDelivery ? (
+                  <Tag color="blue" className="m-0 font-semibold">
+                    Giao lên P.{row.roomNumber}
+                  </Tag>
+                ) : (
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {row.isWalkIn ? 'Khách vãng lai' : `Phòng ${row.roomNumber}`}
+                  </span>
+                )}
+                <span className="font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                  {row.requestCode}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[205px]">
+                {row.guestName || (row.isWalkIn ? 'Khách vãng lai' : 'Khách lưu trú')} · {formatDateTime(row.createdAt).slice(0, 11)}
+              </div>
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[165px]">
-              {row.guestName || 'Khách lưu trú'} · {formatDateTime(row.createdAt).slice(0, 11)}
-            </div>
-          </div>
-        ),
+          );
+        },
       },
       {
         title: 'Bộ phận',

@@ -9,6 +9,7 @@ class FinanceService extends BaseService
 {
     public function dashboardSummary(int $hotelId, array $filters = []): array
     {
+        (new \App\Modules\Room\Services\RestaurantTableService($this->db))->releaseExpiredHolds($hotelId);
         $now = date('Y-m-d H:i:s');
         $periodSpec = $this->resolveDashboardPeriod($filters);
         $dateFrom = $periodSpec['dateFrom'];

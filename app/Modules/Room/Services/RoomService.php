@@ -617,6 +617,32 @@ class RoomService extends BaseService
             $billing = $billingBundle['billing'];
             $resRow = $billingBundle['reservationRow'];
 
+            $tableService = new RestaurantTableService($this->db);
+            $tableService->releaseExpiredHolds($hotelId);
+            $openDiningSessions = $this->db->table('dining_sessions ds')
+                ->select('ds.*, t.table_code, t.table_group, t.display_name_vi')
+                ->join('restaurant_tables t', 't.id = ds.table_id')
+                ->where('ds.hotel_id', $hotelId)
+                ->where('ds.stay_id', $stayId)
+                ->whereIn('ds.status', ['reserved', 'seated'])
+                ->get()
+                ->getResultArray();
+
+            foreach ($openDiningSessions as $dsRow) {
+                $unpaidAtTable = (int) ($this->db->table('service_requests')
+                    ->selectSum('total_amount', 'sum_val')
+                    ->where('hotel_id', $hotelId)
+                    ->where('dining_session_id', (int) $dsRow['id'])
+                    ->where('status !=', 'cancelled')
+                    ->where('payment_status', 'unpaid')
+                    ->get()
+                    ->getRowArray()['sum_val'] ?? 0);
+                if ($unpaidAtTable > 0) {
+                    $fmt = number_format($unpaidAtTable, 0, ',', '.');
+                    throw new \DomainException("Phòng {$roomNumber} đang có hóa đơn Bàn {$dsRow['table_code']} chưa thanh toán ({$fmt}đ). Vui lòng tính bill Bàn {$dsRow['table_code']} trước khi Check-out.");
+                }
+            }
+
             $now = date('Y-m-d H:i:s');
             $folioTotal = (int) $stay['folio_total'];
             $folioPaid = (int) $stay['folio_paid'];
@@ -687,6 +713,55 @@ class RoomService extends BaseService
                 ->where('hotel_id', $hotelId)
                 ->where('stay_id', $stayId)
                 ->delete();
+
+            foreach ($openDiningSessions as $dsRow) {
+                $dsId = (int) $dsRow['id'];
+                $tbId = (int) $dsRow['table_id'];
+                $hasOrders = $this->db->table('service_requests')
+                    ->where('hotel_id', $hotelId)
+                    ->where('dining_session_id', $dsId)
+                    ->where('status !=', 'cancelled')
+                    ->countAllResults() > 0;
+
+                $this->db->table('dining_sessions')->where('id', $dsId)->update([
+                    'status' => 'paid',
+                    'paid_at' => $now,
+                    'closed_at' => $now,
+                    'updated_at' => $now,
+                ]);
+                $this->db->table('restaurant_tables')->where('id', $tbId)->update([
+                    'table_status' => $hasOrders ? 'cleaning' : 'available',
+                    'current_session_id' => null,
+                    'updated_at' => $now,
+                ]);
+                if ($hasOrders) {
+                    $tblCleanCode = 'HTXCLN' . date('His') . random_int(10, 99);
+                    $this->db->table('service_requests')->insert([
+                        'hotel_id' => $hotelId,
+                        'request_code' => $tblCleanCode,
+                        'room_id' => (int) $stay['room_id'],
+                        'stay_id' => null,
+                        'dining_table_id' => $tbId,
+                        'dining_session_id' => $dsId,
+                        'department_code' => 'housekeeping',
+                        'request_type' => 'housekeeping',
+                        'serving_mode' => 'dine_in',
+                        'table_code_snapshot' => $dsRow['table_code'],
+                        'status' => 'pending',
+                        'priority' => 'high',
+                        'guest_name_snapshot' => "Dọn Bàn {$dsRow['table_code']} (Khách P.{$roomNumber} đã Check-out)",
+                        'guest_note' => "Phòng {$roomNumber} đã Check-out. Buồng phòng dọn Bàn {$dsRow['table_code']} → Trống.",
+                        'payment_method' => 'free',
+                        'payment_status' => 'not_required',
+                        'subtotal_amount' => 0,
+                        'discount_amount' => 0,
+                        'total_amount' => 0,
+                        'sla_due_at' => date('Y-m-d H:i:s', time() + 600),
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
+            }
 
             $this->db->table('hotel_rooms')
                 ->where('hotel_id', $hotelId)

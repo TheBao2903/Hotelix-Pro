@@ -31,21 +31,22 @@ interface AuthContextValue {
 }
 
 const DEFAULT_ROLE_PERMS: Record<string, string[]> = {
-  super_admin: ['dashboard', 'operations', 'reservations', 'rooms', 'services', 'qr_studio', 'finance', 'vouchers', 'content', 'staff', 'settings'],
-  hotel_owner: ['dashboard', 'operations', 'reservations', 'rooms', 'services', 'qr_studio', 'finance', 'vouchers', 'content', 'staff', 'settings'],
-  manager: ['dashboard', 'operations', 'reservations', 'rooms', 'services', 'qr_studio', 'finance', 'vouchers', 'content', 'staff', 'settings'],
-  front_desk: ['dashboard', 'operations', 'reservations', 'rooms', 'services', 'qr_studio', 'finance', 'content'],
-  housekeeping: ['operations', 'rooms'],
-  fnb: ['operations', 'services'],
+  super_admin: ['dashboard', 'operations', 'reservations', 'rooms', 'tables', 'services', 'qr_studio', 'finance', 'vouchers', 'content', 'staff', 'settings'],
+  hotel_owner: ['dashboard', 'operations', 'reservations', 'rooms', 'tables', 'services', 'qr_studio', 'finance', 'vouchers', 'content', 'staff', 'settings'],
+  manager: ['dashboard', 'operations', 'reservations', 'rooms', 'tables', 'services', 'qr_studio', 'finance', 'vouchers', 'content', 'staff', 'settings'],
+  front_desk: ['dashboard', 'operations', 'reservations', 'rooms', 'tables', 'services', 'qr_studio', 'finance', 'content'],
+  housekeeping: ['operations', 'rooms', 'tables'],
+  fnb: ['operations', 'tables', 'services'],
   maintenance: ['operations', 'rooms'],
   spa: ['operations', 'services'],
-  accounting: ['dashboard', 'reservations', 'rooms', 'finance'],
+  accounting: ['dashboard', 'reservations', 'rooms', 'tables', 'finance'],
 };
 
 const FEATURE_ROUTES: Array<{ feature: string; path: string }> = [
   { feature: 'dashboard', path: '/' },
   { feature: 'operations', path: '/operations' },
   { feature: 'rooms', path: '/rooms' },
+  { feature: 'tables', path: '/tables' },
   { feature: 'reservations', path: '/reservations' },
   { feature: 'finance', path: '/finance' },
   { feature: 'services', path: '/services' },
@@ -125,7 +126,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       );
       if (roleList.includes('super_admin') || roleList.includes('hotel_owner')) return true;
       if (Array.isArray(user.permissions) && user.permissions.length > 0) {
-        return user.permissions.includes(feature);
+        if (user.permissions.includes(feature)) return true;
+        if (feature === 'tables' && (user.permissions.includes('operations') || user.permissions.includes('finance'))) {
+          return true;
+        }
+        return false;
       }
       return roleList.some((r) => (DEFAULT_ROLE_PERMS[r] || ['dashboard', 'operations']).includes(feature));
     },

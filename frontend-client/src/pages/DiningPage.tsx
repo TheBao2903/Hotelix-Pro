@@ -364,7 +364,7 @@ export const DiningPage: React.FC = () => {
         </>
       )}
 
-      {activeSession && totalCount > 0 && (
+      {totalCount > 0 && (
         <div className="sticky bottom-5 z-30 max-w-lg mx-auto animate-sheet">
           <button
             type="button"
@@ -376,7 +376,12 @@ export const DiningPage: React.FC = () => {
                 <ShoppingBag className="w-4 h-4 text-accent" />
               </span>
               <span className="font-semibold text-left">
-                {t('inRoomBar.roomLabel')} {activeSession.roomNumber} · {totalCount} {t('guestQr.cartItems')} ·{' '}
+                {activeSession
+                  ? `${t('inRoomBar.roomLabel')} ${activeSession.roomNumber}`
+                  : isVi
+                  ? 'Khách vãng lai'
+                  : 'Walk-in Guest'}{' '}
+                · {totalCount} {t('guestQr.cartItems')} ·{' '}
                 <span className="tabular-nums">
                   {subtotal === 0 ? t('common.free') : formatVnd(subtotal, i18n.language)}
                 </span>
@@ -396,26 +401,35 @@ export const DiningPage: React.FC = () => {
           addItem(svc);
           setCartOpen(true);
         }}
+        onWalkInAdd={(svc) => {
+          setScopeKey('walkin_dining');
+          addItem(svc);
+          setCartOpen(true);
+        }}
       />
 
-      {activeSession && (
-        <ServiceCartDrawer
-          open={cartOpen}
-          onClose={() => setCartOpen(false)}
-          qrToken={activeSession.qrToken}
-          sessionToken={activeSession.sessionToken}
-          isVerified={true}
-          isCheckedIn={true}
-          requireRoomPin={data?.utilities?.requireRoomPin ?? true}
-          vouchers={data?.vouchers || []}
-          onVerified={(token, guestName) =>
-            saveSession({ ...activeSession, sessionToken: token, guestName })
+      <ServiceCartDrawer
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        qrToken={activeSession?.qrToken || data?.restaurantQr?.qrToken || 'htx_dl_dining_qr02'}
+        sessionToken={activeSession?.sessionToken || ''}
+        isVerified={Boolean(activeSession)}
+        isCheckedIn={Boolean(activeSession)}
+        requireRoomPin={data?.utilities?.requireRoomPin ?? true}
+        allowWalkIn={!activeSession}
+        demoPaymentEnabled={data?.utilities?.demoPaymentEnabled !== false}
+        tableSummary={data?.tableSummary || null}
+        restaurantTables={data?.restaurantTables || []}
+        vouchers={data?.vouchers || []}
+        onVerified={(token, guestName) => {
+          if (activeSession) {
+            saveSession({ ...activeSession, sessionToken: token, guestName });
           }
-          onOrderCreated={() => {
-            showToast(t('common.added'), 'success');
-          }}
-        />
-      )}
+        }}
+        onOrderCreated={() => {
+          showToast(t('common.added'), 'success');
+        }}
+      />
     </div>
   );
 };

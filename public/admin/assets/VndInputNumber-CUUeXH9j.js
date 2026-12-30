@@ -1,1 +1,0 @@
-import{j as m}from"./vendor-react-B21WOT23.js";import{w as o}from"./vendor-antd-D2P7Cjnw.js";const u=({className:t="w-full",min:e=0,step:n=1e4,...p})=>m.jsx(o,{min:e,step:n,className:t,formatter:r=>r==null||String(r)===""?"":String(r).replace(/\B(?=(\d{3})+(?!\d))/g,"."),parser:r=>Number(String(r||"").replace(/[^\d]/g,"")||0),...p});export{u as V};

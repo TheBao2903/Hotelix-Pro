@@ -169,6 +169,45 @@ export interface SiteProfile {
   copyrightText?: string;
 }
 
+export interface RestaurantTableInfo {
+  id: number;
+  roomNumber: string;
+  tableCode?: string;
+  displayNameVi: string;
+  displayNameEn: string;
+  tableGroup?: 'in_house' | 'walk_in';
+  capacity?: number;
+  tableStatus?: 'available' | 'reserved' | 'occupied' | 'cleaning';
+  qrToken: string;
+  qrPath?: string;
+}
+
+export interface TableSummaryInfo {
+  totalTables: number;
+  inHouseTotal: number;
+  inHouseAvailable: number;
+  walkInTotal: number;
+  walkInAvailable: number;
+  holdMinutes: number;
+  geoEnabled: boolean;
+  geoRadiusM: number;
+  tablePinEnabled: boolean;
+}
+
+export interface AssignedTableInfo {
+  tableId: number;
+  tableCode: string;
+  displayNameVi: string;
+  displayNameEn: string;
+  tableGroup: 'in_house' | 'walk_in';
+  capacity: number;
+  sessionId: number;
+  sessionCode: string;
+  sessionStatus: 'reserved' | 'seated' | 'paid' | 'cancelled' | 'expired';
+  holdExpiresAt: string | null;
+  reused?: boolean;
+}
+
 export interface HotelBootstrapData {
   hotel: HotelProfile;
   siteProfile?: SiteProfile;
@@ -199,14 +238,8 @@ export interface HotelBootstrapData {
     qrToken: string;
     qrPath: string;
   } | null;
-  restaurantTables?: {
-    id: number;
-    roomNumber: string;
-    displayNameVi: string;
-    displayNameEn: string;
-    qrToken: string;
-    qrPath?: string;
-  }[];
+  tableSummary?: TableSummaryInfo;
+  restaurantTables?: RestaurantTableInfo[];
 }
 
 export interface VacantRoomOption {
@@ -350,13 +383,9 @@ export interface GuestQrBootstrap {
   utilities: HotelUtilities;
   room: GuestRoomInfo;
   stay: GuestStayInfo;
-  restaurantTables?: {
-    id: number;
-    roomNumber: string;
-    displayNameVi: string;
-    displayNameEn: string;
-    qrToken: string;
-  }[];
+  scannedTable?: RestaurantTableInfo | null;
+  tableSummary?: TableSummaryInfo;
+  restaurantTables?: RestaurantTableInfo[];
   categories: ServiceCategory[];
   services: ServiceItem[];
   vouchers: VoucherItem[];
@@ -383,6 +412,14 @@ export interface GuestServiceRequest {
   roomDisplayEn?: string;
   departmentCode: string;
   requestType: string;
+  diningTableId?: number | null;
+  diningSessionId?: number | null;
+  tableCode?: string | null;
+  tableGroup?: 'in_house' | 'walk_in' | null;
+  servingMode?: 'dine_in' | 'room_delivery' | 'other';
+  diningSessionCode?: string | null;
+  diningSessionStatus?: string | null;
+  holdExpiresAt?: string | null;
   status: 'pending' | 'accepted' | 'in_progress' | 'completed' | 'cancelled';
   scheduledAt: string | null;
   guestName?: string;

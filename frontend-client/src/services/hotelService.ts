@@ -1,5 +1,6 @@
 import { apiRequest } from './api';
 import type {
+  AssignedTableInfo,
   GuestQrBootstrap,
   GuestServiceRequest,
   HotelBootstrapData,
@@ -8,6 +9,7 @@ import type {
   ServiceCategory,
   ServiceItem,
   StayCredentials,
+  TableSummaryInfo,
   VacantRoomOption,
 } from '@/types/hotel';
 
@@ -146,9 +148,15 @@ export const hotelService = {
       guestNote?: string;
       voucherCode?: string;
       paymentMethod: 'charge_to_room' | 'vietqr_sepay' | 'cash';
+      servingMode?: 'dine_in' | 'room_delivery';
+      guestsCount?: number;
+      preferredTableId?: number | null;
+      geoLat?: number;
+      geoLng?: number;
+      tablePin?: string;
     },
     sessionToken?: string
-  ): Promise<{ requests: GuestServiceRequest[]; count: number }> {
+  ): Promise<{ requests: GuestServiceRequest[]; count: number; assignedTable?: AssignedTableInfo | null }> {
     return apiRequest('/guest/requests', {
       method: 'POST',
       body: payload,
@@ -199,10 +207,33 @@ export const hotelService = {
     scheduledAt?: string;
     guestNote?: string;
     voucherCode?: string;
-  }): Promise<{ requests: GuestServiceRequest[]; count: number }> {
+    paymentMethod?: 'vietqr_sepay' | 'cash';
+    guestsCount?: number;
+    preferredTableId?: number | null;
+    geoLat?: number;
+    geoLng?: number;
+    tablePin?: string;
+  }): Promise<{ requests: GuestServiceRequest[]; count: number; assignedTable?: AssignedTableInfo | null }> {
     return apiRequest('/guest/walkin-requests', {
       method: 'POST',
       body: payload,
+    });
+  },
+
+  getTableSummary(hotelSlug = 'hotelix'): Promise<TableSummaryInfo> {
+    return apiRequest<TableSummaryInfo>(`/public/restaurant/tables/summary?hotel=${encodeURIComponent(hotelSlug)}`);
+  },
+
+  checkInDiningSession(sessionCode: string): Promise<{
+    sessionCode: string;
+    status: string;
+    tableCode: string;
+    displayNameVi: string;
+    seatedAt: string;
+  }> {
+    return apiRequest(`/guest/dining-sessions/${encodeURIComponent(sessionCode)}/checkin`, {
+      method: 'POST',
+      body: {},
     });
   },
 

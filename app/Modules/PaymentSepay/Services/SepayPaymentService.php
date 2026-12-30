@@ -127,6 +127,9 @@ class SepayPaymentService extends BaseService
                             'pass_qr_token' => $passToken,
                             'updated_at' => $now,
                         ]);
+                        if (!empty($req['dining_session_id'])) {
+                            (new \App\Modules\Room\Services\RestaurantTableService($this->db))->onRequestPaid($hotelId, $refId);
+                        }
                     }
                 }
             }

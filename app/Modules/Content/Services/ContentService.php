@@ -52,11 +52,12 @@ class ContentService extends BaseService
             ->get()
             ->getRowArray();
 
-        $tableRows = $this->db->table('hotel_rooms')
+        $tableService = new \App\Modules\Room\Services\RestaurantTableService($this->db);
+        $tableSummary = $tableService->getPublicSummary($hotelId);
+        $tableRows = $this->db->table('restaurant_tables')
             ->where('hotel_id', $hotelId)
-            ->where('location_type', 'restaurant_table')
             ->where('is_active', 1)
-            ->orderBy('room_number', 'ASC')
+            ->orderBy('sort_order', 'ASC')
             ->get()
             ->getResultArray();
 
@@ -101,11 +102,16 @@ class ContentService extends BaseService
                 'qrToken' => $restaurantRoom['qr_token'],
                 'qrPath' => "/h/{$hotel['slug']}/q/{$restaurantRoom['qr_token']}",
             ] : null,
+            'tableSummary' => $tableSummary,
             'restaurantTables' => array_map(static fn (array $tb) => [
                 'id' => (int) $tb['id'],
-                'roomNumber' => $tb['room_number'],
+                'roomNumber' => $tb['table_code'],
+                'tableCode' => $tb['table_code'],
                 'displayNameVi' => $tb['display_name_vi'],
                 'displayNameEn' => $tb['display_name_en'],
+                'tableGroup' => $tb['table_group'],
+                'capacity' => (int) $tb['capacity'],
+                'tableStatus' => $tb['table_status'],
                 'qrToken' => $tb['qr_token'],
                 'qrPath' => "/h/{$hotel['slug']}/q/{$tb['qr_token']}",
             ], $tableRows),

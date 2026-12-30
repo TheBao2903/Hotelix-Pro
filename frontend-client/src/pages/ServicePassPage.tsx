@@ -127,7 +127,17 @@ export const ServicePassPage: React.FC = () => {
             </span>
           </div>
           <h1 className="font-display text-xl font-semibold">
-            {isEn ? 'Hotel Service E-Pass' : 'Thẻ QR Dịch Vụ Hotelix'}
+            {order.tableCode
+              ? isEn
+                ? `Table ${order.tableCode} · Service Pass`
+                : `Bàn ${order.tableCode} · Phiếu Dịch Vụ`
+              : order.servingMode === 'room_delivery'
+              ? isEn
+                ? `Room ${order.roomNumber} Delivery`
+                : `Giao lên Phòng ${order.roomNumber}`
+              : isEn
+              ? 'Hotel Service E-Pass'
+              : 'Thẻ QR Dịch Vụ Hotelix'}
           </h1>
           <p className="font-mono text-xs text-accent tracking-wider">{order.requestCode}</p>
         </div>

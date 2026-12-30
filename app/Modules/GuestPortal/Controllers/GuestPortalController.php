@@ -41,10 +41,15 @@ class GuestPortalController extends BaseController
 
         try {
             $ctx = $service->resolveGuestContext($sessionToken, $qrToken);
-            $data = $service->createRequests($ctx, $input);
-            return $this->respondSuccess($data, 'Đã gửi yêu cầu đến bộ phận phục vụ.', 201);
         } catch (\DomainException $e) {
             return $this->respondError($e->getMessage(), 401);
+        } catch (\Throwable $e) {
+            return $this->respondError($e->getMessage(), 422);
+        }
+
+        try {
+            $data = $service->createRequests($ctx, $input);
+            return $this->respondSuccess($data, 'Đã gửi yêu cầu đến bộ phận phục vụ.', 201);
         } catch (\Throwable $e) {
             return $this->respondError($e->getMessage(), 422);
         }

@@ -5,6 +5,7 @@ namespace App\Modules\GuestPortal\Services;
 use App\Core\BaseService;
 use App\Libraries\VietQrHelper;
 use App\Modules\Notification\Services\NotificationHub;
+use App\Modules\Room\Services\RestaurantTableService;
 use App\Modules\ServiceCatalog\Services\ServiceCatalogService;
 use App\Modules\ServiceRequest\Services\ServiceRequestService;
 use App\Modules\Tenant\Services\TenantService;
@@ -14,14 +15,46 @@ class GuestPortalService extends BaseService
 {
     public function resolveQr(string $qrToken, string $sessionToken = ''): array
     {
+        $cleanToken = trim($qrToken);
+        $scannedTable = $this->db->table('restaurant_tables')
+            ->where('qr_token', $cleanToken)
+            ->where('is_active', 1)
+            ->get()
+            ->getRowArray();
+
         $room = $this->db->table('hotel_rooms r')
             ->select('r.*, z.name_vi AS zone_name_vi, z.name_en AS zone_name_en, z.floor_number, rt.name_vi AS room_type_name_vi, rt.name_en AS room_type_name_en')
             ->join('hotel_zones z', 'z.id = r.zone_id', 'left')
             ->join('room_types rt', 'rt.id = r.room_type_id', 'left')
-            ->where('r.qr_token', trim($qrToken))
+            ->where('r.qr_token', $cleanToken)
             ->where('r.is_active', 1)
             ->get()
             ->getRowArray();
+
+        if (!$room && $scannedTable) {
+            $room = $this->db->table('hotel_rooms r')
+                ->select('r.*, z.name_vi AS zone_name_vi, z.name_en AS zone_name_en, z.floor_number, rt.name_vi AS room_type_name_vi, rt.name_en AS room_type_name_en')
+                ->join('hotel_zones z', 'z.id = r.zone_id', 'left')
+                ->join('room_types rt', 'rt.id = r.room_type_id', 'left')
+                ->where('r.hotel_id', (int) $scannedTable['hotel_id'])
+                ->whereIn('r.room_number', ['RESTAURANT', 'LOBBY'])
+                ->where('r.is_active', 1)
+                ->orderBy("FIELD(r.room_number, 'RESTAURANT', 'LOBBY')", '', false)
+                ->get()
+                ->getRowArray();
+            if ($room) {
+                $room['room_number'] = $scannedTable['table_code'];
+                $room['display_name_vi'] = $scannedTable['display_name_vi'];
+                $room['display_name_en'] = $scannedTable['display_name_en'];
+                $room['location_type'] = 'restaurant_table';
+                $room['qr_token'] = $scannedTable['qr_token'];
+            }
+        } elseif ($room && $scannedTable) {
+            $room['room_number'] = $scannedTable['table_code'];
+            $room['display_name_vi'] = $scannedTable['display_name_vi'];
+            $room['display_name_en'] = $scannedTable['display_name_en'];
+            $room['location_type'] = 'restaurant_table';
+        }
 
         if (!$room) {
             throw new \RuntimeException('Mã QR không hợp lệ hoặc đã được thay mới.');
@@ -88,11 +121,12 @@ class GuestPortalService extends BaseService
             $portalMode = 'lobby_hub';
         }
 
-        $tableRows = $this->db->table('hotel_rooms')
+        $tableService = new RestaurantTableService($this->db);
+        $tableSummary = $tableService->getPublicSummary($hotelId);
+        $tableRows = $this->db->table('restaurant_tables')
             ->where('hotel_id', $hotelId)
-            ->where('location_type', 'restaurant_table')
             ->where('is_active', 1)
-            ->orderBy('room_number', 'ASC')
+            ->orderBy('sort_order', 'ASC')
             ->get()
             ->getResultArray();
 
@@ -176,11 +210,26 @@ class GuestPortalService extends BaseService
                 'folioPaid' => 0,
                 'folioBalance' => 0,
             ],
+            'scannedTable' => $scannedTable ? [
+                'id' => (int) $scannedTable['id'],
+                'tableCode' => $scannedTable['table_code'],
+                'displayNameVi' => $scannedTable['display_name_vi'],
+                'displayNameEn' => $scannedTable['display_name_en'],
+                'tableGroup' => $scannedTable['table_group'],
+                'capacity' => (int) $scannedTable['capacity'],
+                'tableStatus' => $scannedTable['table_status'],
+                'qrToken' => $scannedTable['qr_token'],
+            ] : null,
+            'tableSummary' => $tableSummary,
             'restaurantTables' => array_map(static fn (array $tb) => [
                 'id' => (int) $tb['id'],
-                'roomNumber' => $tb['room_number'],
+                'roomNumber' => $tb['table_code'],
+                'tableCode' => $tb['table_code'],
                 'displayNameVi' => $tb['display_name_vi'],
                 'displayNameEn' => $tb['display_name_en'],
+                'tableGroup' => $tb['table_group'],
+                'capacity' => (int) $tb['capacity'],
+                'tableStatus' => $tb['table_status'],
                 'qrToken' => $tb['qr_token'],
             ], $tableRows),
             'categories' => $categories,
@@ -344,6 +393,14 @@ class GuestPortalService extends BaseService
         $scheduledAt = trim((string) ($input['scheduledAt'] ?? $input['scheduled_at'] ?? ''));
         $voucherCode = strtoupper(trim((string) ($input['voucherCode'] ?? $input['voucher_code'] ?? '')));
         $requestedPayMethod = trim((string) ($input['paymentMethod'] ?? $input['payment_method'] ?? 'charge_to_room'));
+        $servingModeInput = trim((string) ($input['servingMode'] ?? $input['serving_mode'] ?? 'room_delivery'));
+        $servingMode = in_array($servingModeInput, ['dine_in', 'room_delivery'], true) ? $servingModeInput : 'room_delivery';
+        $guestsCount = max(1, min(12, (int) ($input['guestsCount'] ?? $input['guests_count'] ?? 2)));
+        $preferredTableId = !empty($input['preferredTableId']) ? (int) $input['preferredTableId'] : null;
+        $inputQrToken = trim((string) ($input['qrToken'] ?? $input['qr_token'] ?? ''));
+
+        $assignedTable = null;
+        $tableService = new RestaurantTableService($this->db);
 
         $createdList = $this->transaction(function () use (
             $hotelId,
@@ -354,7 +411,14 @@ class GuestPortalService extends BaseService
             $guestNote,
             $scheduledAt,
             $voucherCode,
-            $requestedPayMethod
+            $requestedPayMethod,
+            $servingMode,
+            $guestsCount,
+            $preferredTableId,
+            $inputQrToken,
+            $input,
+            $tableService,
+            &$assignedTable
         ) {
             $groupedByDept = [];
             $grandSubtotal = 0;
@@ -434,6 +498,25 @@ class GuestPortalService extends BaseService
             $folioIncrement = 0;
             $reqService = new ServiceRequestService($this->db);
 
+            if (isset($groupedByDept['fnb']) && $servingMode === 'dine_in') {
+                $scannedTb = $inputQrToken !== ''
+                    ? $this->db->table('restaurant_tables')->where('hotel_id', $hotelId)->where('qr_token', $inputQrToken)->where('is_active', 1)->get()->getRowArray()
+                    : null;
+                $tableService->validateOnSiteGuard($hotelId, $input, false);
+                $assignedTable = $tableService->allocateTableForOrder($hotelId, [
+                    'guestType' => 'in_house',
+                    'stayId' => $stayId,
+                    'roomId' => $roomId,
+                    'roomNumber' => $ctx['roomNumber'],
+                    'guestName' => $ctx['guestName'],
+                    'guestsCount' => $guestsCount,
+                    'paymentMode' => $requestedPayMethod === 'charge_to_room' ? 'charge_to_room' : ($requestedPayMethod === 'vietqr_sepay' ? 'prepaid' : 'postpaid'),
+                    'preferredTableId' => $preferredTableId ?: ($scannedTb ? (int) $scannedTb['id'] : null),
+                    'preferredQrToken' => $inputQrToken,
+                    'isPhysicalTableQr' => $scannedTb !== null,
+                ]);
+            }
+
             foreach ($groupedByDept as $dept => $lines) {
                 $deptIndex++;
                 $deptSubtotal = array_sum(array_column($lines, 'lineTotal'));
@@ -464,21 +547,31 @@ class GuestPortalService extends BaseService
                 $reqCode = 'HTX' . preg_replace('/[^A-Z0-9]/', '', strtoupper($ctx['roomNumber'])) . date('His') . random_int(10, 99);
                 $passQrToken = 'htx_pass_' . bin2hex(random_bytes(8));
                 $slaDueAt = date('Y-m-d H:i:s', time() + $slaMinutes * 60);
+                $isFnbDineIn = $dept === 'fnb' && $servingMode === 'dine_in' && $assignedTable !== null;
+                $reqServingMode = $dept === 'fnb' ? ($isFnbDineIn ? 'dine_in' : 'room_delivery') : 'other';
+                $modePrefix = $dept === 'fnb'
+                    ? ($isFnbDineIn ? "[Ăn tại nhà hàng · Bàn {$assignedTable['tableCode']}]" : "[Giao lên tận Phòng {$ctx['roomNumber']}]")
+                    : '';
+                $fullGuestNote = trim($modePrefix . ($guestNote !== '' ? ' ' . $guestNote : ''));
 
                 $this->db->table('service_requests')->insert([
                     'hotel_id' => $hotelId,
                     'request_code' => $reqCode,
                     'room_id' => $roomId,
                     'stay_id' => $stayId,
+                    'dining_table_id' => $isFnbDineIn ? $assignedTable['tableId'] : null,
+                    'dining_session_id' => $isFnbDineIn ? $assignedTable['sessionId'] : null,
                     'department_code' => $dept,
                     'request_type' => $reqType,
+                    'serving_mode' => $reqServingMode,
+                    'table_code_snapshot' => $isFnbDineIn ? $assignedTable['tableCode'] : null,
                     'status' => 'pending',
                     'priority' => $priority,
                     'scheduled_at' => $scheduledAt !== '' ? date('Y-m-d H:i:s', strtotime($scheduledAt)) : null,
                     'guest_name_snapshot' => $ctx['guestName'],
                     'is_walk_in' => 0,
                     'pass_qr_token' => $passQrToken,
-                    'guest_note' => $guestNote !== '' ? $guestNote : null,
+                    'guest_note' => $fullGuestNote !== '' ? $fullGuestNote : null,
                     'payment_method' => $payMethod,
                     'payment_status' => $payStatus,
                     'voucher_code' => $deptDiscount > 0 ? $appliedVoucher : null,
@@ -515,9 +608,15 @@ class GuestPortalService extends BaseService
                     'actor_name' => $ctx['guestName'],
                     'from_status' => null,
                     'to_status' => 'pending',
-                    'note' => "Khách gửi yêu cầu từ QR Phòng {$ctx['roomNumber']}",
+                    'note' => $isFnbDineIn
+                        ? "Khách Phòng {$ctx['roomNumber']} đặt ăn tại nhà hàng (Tự xếp Bàn {$assignedTable['tableCode']})"
+                        : ($dept === 'fnb' ? "Khách Phòng {$ctx['roomNumber']} đặt món giao lên tận phòng" : "Khách gửi yêu cầu từ QR Phòng {$ctx['roomNumber']}"),
                     'created_at' => $now,
                 ]);
+
+                if ($isFnbDineIn) {
+                    $tableService->recalculateSession($hotelId, (int) $assignedTable['sessionId'], false);
+                }
 
                 if ($payMethod === 'charge_to_room' && $deptTotal > 0) {
                     $folioIncrement += $deptTotal;
@@ -568,15 +667,19 @@ class GuestPortalService extends BaseService
         return [
             'requests' => $createdList,
             'count' => count($createdList),
+            'assignedTable' => $assignedTable,
         ];
     }
 
     public function listMyRequests(array $ctx): array
     {
+        (new RestaurantTableService($this->db))->releaseExpiredHolds($ctx['hotelId']);
         $rows = $this->db->table('service_requests sr')
-            ->select('sr.*, r.room_number, r.display_name_vi, r.display_name_en, u.full_name AS assignee_name')
+            ->select('sr.*, r.room_number, r.display_name_vi, r.display_name_en, u.full_name AS assignee_name, rt.table_code AS rt_table_code, rt.table_group AS rt_table_group, ds.status AS ds_status, ds.hold_expires_at AS ds_hold_expires_at, ds.session_code AS ds_session_code')
             ->join('hotel_rooms r', 'r.id = sr.room_id', 'left')
             ->join('users u', 'u.id = sr.assigned_to', 'left')
+            ->join('restaurant_tables rt', 'rt.id = sr.dining_table_id', 'left')
+            ->join('dining_sessions ds', 'ds.id = sr.dining_session_id', 'left')
             ->where('sr.hotel_id', $ctx['hotelId'])
             ->where('sr.stay_id', $ctx['stayId'])
             ->orderBy('sr.created_at', 'DESC')
@@ -660,6 +763,10 @@ class GuestPortalService extends BaseService
             }
 
             $this->db->table('service_requests')->where('id', (int) $req['id'])->update($update);
+
+            if (!empty($req['dining_session_id'])) {
+                (new RestaurantTableService($this->db))->recalculateSession($ctx['hotelId'], (int) $req['dining_session_id'], true);
+            }
 
             $this->db->table('service_request_logs')->insert([
                 'hotel_id' => $ctx['hotelId'],
@@ -745,6 +852,15 @@ class GuestPortalService extends BaseService
 
         $qrToken = trim((string) ($input['qrToken'] ?? $input['qr_token'] ?? ''));
         $hotelSlug = trim((string) ($input['hotelSlug'] ?? $input['hotel_slug'] ?? 'hotelix'));
+        $scannedTable = null;
+        if ($qrToken !== '') {
+            $scannedTable = $this->db->table('restaurant_tables')
+                ->where('qr_token', $qrToken)
+                ->where('is_active', 1)
+                ->get()
+                ->getRowArray();
+        }
+
         $room = null;
         if ($qrToken !== '') {
             $room = $this->db->table('hotel_rooms')
@@ -754,12 +870,16 @@ class GuestPortalService extends BaseService
                 ->getRowArray();
         }
         if (!$room) {
-            $hotel = (new TenantService($this->db))->resolveHotelBySlug($hotelSlug);
-            if (!$hotel) {
-                throw new \RuntimeException('Không tìm thấy khách sạn.');
+            $hotelIdHint = $scannedTable ? (int) $scannedTable['hotel_id'] : null;
+            if (!$hotelIdHint) {
+                $hotel = (new TenantService($this->db))->resolveHotelBySlug($hotelSlug);
+                if (!$hotel) {
+                    throw new \RuntimeException('Không tìm thấy khách sạn.');
+                }
+                $hotelIdHint = (int) $hotel['id'];
             }
             $room = $this->db->table('hotel_rooms')
-                ->where('hotel_id', $hotel['id'])
+                ->where('hotel_id', $hotelIdHint)
                 ->whereIn('room_number', ['RESTAURANT', 'LOBBY'])
                 ->where('is_active', 1)
                 ->orderBy("FIELD(room_number, 'RESTAURANT', 'LOBBY')", '', false)
@@ -778,10 +898,20 @@ class GuestPortalService extends BaseService
         $guestNote = trim((string) ($input['guestNote'] ?? $input['guest_note'] ?? ''));
         $scheduledAt = trim((string) ($input['scheduledAt'] ?? $input['scheduled_at'] ?? ''));
         $voucherCode = strtoupper(trim((string) ($input['voucherCode'] ?? $input['voucher_code'] ?? '')));
+        $requestedPayMethod = trim((string) ($input['paymentMethod'] ?? $input['payment_method'] ?? 'vietqr_sepay'));
+        $payMethod = in_array($requestedPayMethod, ['vietqr_sepay', 'cash'], true) ? $requestedPayMethod : 'vietqr_sepay';
+        $guestsCount = max(1, min(12, (int) ($input['guestsCount'] ?? $input['guests_count'] ?? 2)));
+        $preferredTableId = !empty($input['preferredTableId']) ? (int) $input['preferredTableId'] : ($scannedTable ? (int) $scannedTable['id'] : null);
+        $isPhysicalTableQr = $scannedTable !== null;
 
-        $locationLabel = $tableLabel !== '' ? $tableLabel : (string) $room['display_name_vi'];
+        $locationLabel = $scannedTable
+            ? (string) $scannedTable['display_name_vi']
+            : ($tableLabel !== '' ? $tableLabel : (string) $room['display_name_vi']);
         $displayGuest = $guestName !== '' ? $guestName : "Khách vãng lai ({$locationLabel})";
         $combinedNote = trim(($tableLabel !== '' ? "Vị trí: {$tableLabel}. " : '') . $guestNote);
+
+        $tableService = new RestaurantTableService($this->db);
+        $assignedTable = null;
 
         $createdList = $this->transaction(function () use (
             $hotelId,
@@ -792,7 +922,15 @@ class GuestPortalService extends BaseService
             $guestPhone,
             $combinedNote,
             $scheduledAt,
-            $voucherCode
+            $voucherCode,
+            $payMethod,
+            $guestsCount,
+            $preferredTableId,
+            $qrToken,
+            $isPhysicalTableQr,
+            $input,
+            $tableService,
+            &$assignedTable
         ) {
             $groupedByDept = [];
             $grandSubtotal = 0;
@@ -864,6 +1002,21 @@ class GuestPortalService extends BaseService
             $reqService = new ServiceRequestService($this->db);
             $bank = (new TenantService($this->db))->getBankConfig($hotelId);
 
+            if (isset($groupedByDept['fnb'])) {
+                $isPostpaidRemote = $payMethod === 'cash' && !$isPhysicalTableQr;
+                $tableService->validateOnSiteGuard($hotelId, $input, $isPostpaidRemote);
+                $assignedTable = $tableService->allocateTableForOrder($hotelId, [
+                    'guestType' => 'walk_in',
+                    'guestName' => $displayGuest,
+                    'guestPhone' => $guestPhone,
+                    'guestsCount' => $guestsCount,
+                    'paymentMode' => $payMethod === 'vietqr_sepay' ? 'prepaid' : 'postpaid',
+                    'preferredTableId' => $preferredTableId,
+                    'preferredQrToken' => $qrToken,
+                    'isPhysicalTableQr' => $isPhysicalTableQr,
+                ]);
+            }
+
             foreach ($groupedByDept as $dept => $lines) {
                 $deptIndex++;
                 $deptSubtotal = array_sum(array_column($lines, 'lineTotal'));
@@ -881,14 +1034,25 @@ class GuestPortalService extends BaseService
                 $slaMinutes = max(5, (int) $primarySvc['sla_minutes']);
                 $reqCode = 'HTXWK' . date('His') . random_int(10, 99);
                 $passQrToken = 'htx_pass_' . bin2hex(random_bytes(8));
+                $isFnbTable = $dept === 'fnb' && $assignedTable !== null;
+                $tablePrefix = $isFnbTable
+                    ? ($payMethod === 'cash'
+                        ? "[Khách vãng lai · Bàn {$assignedTable['tableCode']} · Trả sau tại bàn]"
+                        : "[Khách vãng lai · Bàn {$assignedTable['tableCode']}]")
+                    : '';
+                $fullWalkInNote = trim($tablePrefix . ($combinedNote !== '' ? ' ' . $combinedNote : ''));
 
                 $this->db->table('service_requests')->insert([
                     'hotel_id' => $hotelId,
                     'request_code' => $reqCode,
                     'room_id' => $roomId,
                     'stay_id' => null,
+                    'dining_table_id' => $isFnbTable ? $assignedTable['tableId'] : null,
+                    'dining_session_id' => $isFnbTable ? $assignedTable['sessionId'] : null,
                     'department_code' => $dept,
                     'request_type' => $reqType,
+                    'serving_mode' => $isFnbTable ? 'dine_in' : 'other',
+                    'table_code_snapshot' => $isFnbTable ? $assignedTable['tableCode'] : null,
                     'status' => 'pending',
                     'priority' => 'normal',
                     'scheduled_at' => $scheduledAt !== '' ? date('Y-m-d H:i:s', strtotime($scheduledAt)) : null,
@@ -896,8 +1060,8 @@ class GuestPortalService extends BaseService
                     'guest_phone_snapshot' => $guestPhone !== '' ? $guestPhone : null,
                     'is_walk_in' => 1,
                     'pass_qr_token' => $passQrToken,
-                    'guest_note' => $combinedNote !== '' ? $combinedNote : null,
-                    'payment_method' => 'vietqr_sepay',
+                    'guest_note' => $fullWalkInNote !== '' ? $fullWalkInNote : null,
+                    'payment_method' => $payMethod,
                     'payment_status' => 'unpaid',
                     'voucher_code' => $deptDiscount > 0 ? $appliedVoucher : null,
                     'subtotal_amount' => $deptSubtotal,
@@ -932,9 +1096,15 @@ class GuestPortalService extends BaseService
                     'actor_name' => $displayGuest,
                     'from_status' => null,
                     'to_status' => 'pending',
-                    'note' => "Khách vãng lai đặt dịch vụ từ {$room['display_name_vi']}",
+                    'note' => $isFnbTable
+                        ? "Khách vãng lai đặt món & tự xếp Bàn {$assignedTable['tableCode']} (" . ($payMethod === 'cash' ? 'Giữ chỗ 10p · Trả sau' : 'VietQR') . ')'
+                        : "Khách vãng lai đặt dịch vụ từ {$room['display_name_vi']}",
                     'created_at' => $now,
                 ]);
+
+                if ($isFnbTable) {
+                    $tableService->recalculateSession($hotelId, (int) $assignedTable['sessionId'], false);
+                }
 
                 $detail = $reqService->getDetail($hotelId, $requestId);
                 if ($deptTotal > 0 && $bank['bank_code'] !== '' && $bank['account_no'] !== '') {
@@ -965,6 +1135,7 @@ class GuestPortalService extends BaseService
         return [
             'requests' => $createdList,
             'count' => count($createdList),
+            'assignedTable' => $assignedTable,
         ];
     }
 
@@ -1025,6 +1196,9 @@ class GuestPortalService extends BaseService
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
+                if (!empty($req['dining_session_id'])) {
+                    (new RestaurantTableService($this->db))->onRequestPaid($hotelId, $requestId);
+                }
             } elseif (empty($req['pass_qr_token'])) {
                 $this->db->table('service_requests')->where('id', $requestId)->update([
                     'pass_qr_token' => $passToken,
@@ -1105,6 +1279,25 @@ class GuestPortalService extends BaseService
 
             if (!$stay) {
                 throw new \RuntimeException('Phiên lưu trú không còn hoạt động.');
+            }
+
+            $tableService = new RestaurantTableService($this->db);
+            $tableService->releaseExpiredHolds($hotelId);
+            $unpaidTable = $this->db->table('dining_sessions ds')
+                ->select('ds.id, t.table_code, COALESCE(SUM(sr.total_amount), 0) AS due_val')
+                ->join('restaurant_tables t', 't.id = ds.table_id')
+                ->join('service_requests sr', 'sr.dining_session_id = ds.id AND sr.status != "cancelled" AND sr.payment_status = "unpaid"', 'left')
+                ->where('ds.hotel_id', $hotelId)
+                ->where('ds.stay_id', $stayId)
+                ->whereIn('ds.status', ['reserved', 'seated'])
+                ->groupBy('ds.id, t.table_code')
+                ->having('due_val >', 0)
+                ->get()
+                ->getRowArray();
+
+            if ($unpaidTable) {
+                $fmt = number_format((int) $unpaidTable['due_val'], 0, ',', '.');
+                throw new \InvalidArgumentException("Bạn còn hóa đơn Bàn {$unpaidTable['table_code']} chưa thanh toán ({$fmt}đ). Vui lòng thanh toán tại nhà hàng hoặc nhờ lễ tân ghi sổ phòng trước khi trả phòng nhanh.");
             }
 
             $folioTotal = (int) $stay['folio_total'];

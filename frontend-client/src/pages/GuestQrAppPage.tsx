@@ -1053,6 +1053,29 @@ export const GuestQrAppPage: React.FC = () => {
                               </div>
                             )}
 
+                            {(ord.tableCode || ord.servingMode === 'room_delivery') && (
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                {ord.tableCode ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary-tint text-primary font-semibold">
+                                    <span>
+                                      {isEn ? `Table ${ord.tableCode}` : `Bàn ${ord.tableCode}`}
+                                      {ord.tableGroup === 'in_house'
+                                        ? isEn
+                                          ? ' · Hotel Guest'
+                                          : ' · Khách KS'
+                                        : isEn
+                                        ? ' · Walk-in'
+                                        : ' · Vãng lai'}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-accent-soft text-accent-ink font-semibold">
+                                    <span>{isEn ? `Room Delivery · P.${ord.roomNumber}` : `Giao lên tận Phòng ${ord.roomNumber}`}</span>
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
                             <div className="space-y-1 text-xs text-on-surface">
                               {ord.items.map((it) => (
                                 <div key={it.id} className="flex justify-between gap-2">
@@ -1268,6 +1291,8 @@ export const GuestQrAppPage: React.FC = () => {
           requireRoomPin={utilities.requireRoomPin}
           allowWalkIn={isWalkInPortal}
           defaultTableLabel={room.locationType === 'restaurant_table' ? room.displayNameVi : ''}
+          scannedTable={bootstrap.scannedTable || null}
+          tableSummary={bootstrap.tableSummary || null}
           restaurantTables={restaurantTables}
           demoPaymentEnabled={utilities.demoPaymentEnabled !== false}
           vouchers={vouchers}

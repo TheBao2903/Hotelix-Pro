@@ -58,10 +58,14 @@ export const QrStudioPage: React.FC = () => {
     load();
   }, [load]);
 
-  const handleRotate = async (roomId: number) => {
-    setRotatingId(roomId);
+  const handleRotate = async (item: any) => {
+    setRotatingId(item.id);
     try {
-      await adminApi.rotateQr(roomId, true);
+      if (item.entityType === 'restaurant_table' && item.tableId) {
+        await adminApi.rotateTableQr(item.tableId);
+      } else {
+        await adminApi.rotateQr(item.id, true);
+      }
       showToast('success', 'Đã cấp mã QR mới và vô hiệu mã cũ');
       load();
     } catch (e) {
@@ -186,7 +190,7 @@ export const QrStudioPage: React.FC = () => {
                   : 'Gọi món · Tiện ích · Dọn phòng';
             return (
               <div
-                key={item.id}
+                key={item.entityKey || item.id}
                 className="print-card rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden flex flex-col justify-between break-inside-avoid"
               >
                 <div className="bg-[#1B3B32] text-white px-5 py-4 text-center">
@@ -215,8 +219,8 @@ export const QrStudioPage: React.FC = () => {
                   <div className="no-print flex flex-wrap justify-center gap-1.5">
                     <Tag className="m-0">{item.zoneName}</Tag>
                     {item.locationType === 'restaurant_table' && (
-                      <Tag color="gold" className="m-0">
-                        Bàn nhà hàng
+                      <Tag color={item.tableGroup === 'in_house' ? 'green' : 'orange'} className="m-0">
+                        {item.tableGroup === 'in_house' ? 'Bàn Khách KS' : 'Bàn Vãng lai'}
                       </Tag>
                     )}
                     {item.roomNumber === 'LOBBY' && (
@@ -263,10 +267,10 @@ export const QrStudioPage: React.FC = () => {
                   </Space>
                   <Popconfirm
                     title="Đổi mã QR bảo mật mới?"
-                    description="Mã QR cũ in trên giấy sẽ bị vô hiệu ngay lập tức và cần in lại standee cho phòng này."
+                    description="Mã QR cũ in trên giấy sẽ bị vô hiệu ngay lập tức và cần in lại standee cho vị trí này."
                     okText="Đổi mã"
                     cancelText="Hủy"
-                    onConfirm={() => handleRotate(item.id)}
+                    onConfirm={() => handleRotate(item)}
                   >
                     <Button size="small" loading={rotatingId === item.id} icon={<RotateCw className="w-3.5 h-3.5" />}>
                       Đổi mã
@@ -288,26 +292,53 @@ export const QrStudioPage: React.FC = () => {
         onOk={handleCreateLocation}
         onCancel={() => setCreateOpen(false)}
       >
-        <Form form={form} layout="vertical" initialValues={{ locationType: 'restaurant_table', zoneId: zones[zones.length - 1]?.id }}>
+        <Form form={form} layout="vertical" initialValues={{ locationType: 'restaurant_table', tableGroup: 'walk_in', capacity: 4, zoneId: zones.find((z: any) => z.id > 0)?.id }}>
           <Form.Item name="locationType" label="Loại điểm QR" rules={[{ required: true }]}>
             <Select
               options={[
-                { value: 'restaurant_table', label: 'Bàn Nhà Hàng (Khách vãng lai & Lưu trú)' },
+                { value: 'restaurant_table', label: 'Bàn Nhà Hàng (Đồng bộ Quản Lý Bàn Ăn)' },
                 { value: 'common_area', label: 'Khu vực chung (Sảnh / Spa / Hồ bơi)' },
               ]}
             />
           </Form.Item>
-          <Form.Item name="zoneId" label="Thuộc khu vực / tầng" rules={[{ required: true, message: 'Vui lòng chọn khu vực' }]}>
-            <Select options={zones.map((z: any) => ({ value: z.id, label: z.name }))} />
+          <Form.Item noStyle shouldUpdate={(prev, cur) => prev.locationType !== cur.locationType}>
+            {({ getFieldValue }) =>
+              getFieldValue('locationType') === 'restaurant_table' ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <Form.Item name="tableGroup" label="Loại bàn" rules={[{ required: true }]}>
+                    <Select
+                      options={[
+                        { value: 'walk_in', label: 'Khách vãng lai (Vxx)' },
+                        { value: 'in_house', label: 'Khách lưu trú (Kxx)' },
+                      ]}
+                    />
+                  </Form.Item>
+                  <Form.Item name="capacity" label="Số ghế" rules={[{ required: true }]}>
+                    <Select
+                      options={[
+                        { value: 2, label: '2 ghế' },
+                        { value: 4, label: '4 ghế' },
+                        { value: 6, label: '6 ghế' },
+                        { value: 8, label: '8 ghế' },
+                      ]}
+                    />
+                  </Form.Item>
+                </div>
+              ) : (
+                <Form.Item name="zoneId" label="Thuộc khu vực / tầng" rules={[{ required: true, message: 'Vui lòng chọn khu vực' }]}>
+                  <Select options={zones.filter((z: any) => z.id > 0).map((z: any) => ({ value: z.id, label: z.name }))} />
+                </Form.Item>
+              )
+            }
           </Form.Item>
-          <Form.Item name="roomNumber" label="Mã vị trí (VD: T05)" rules={[{ required: true, message: 'Vui lòng nhập mã vị trí' }]}>
-            <Input placeholder="T05" />
+          <Form.Item name="roomNumber" label="Mã vị trí (VD: V15 / K21)" rules={[{ required: true, message: 'Vui lòng nhập mã vị trí' }]}>
+            <Input placeholder="V15" />
           </Form.Item>
           <Form.Item name="displayNameVi" label="Tên hiển thị (Tiếng Việt)" rules={[{ required: true, message: 'Vui lòng nhập tên hiển thị' }]}>
-            <Input placeholder="Bàn Nhà Hàng 05" />
+            <Input placeholder="Bàn V15 · Khách vãng lai" />
           </Form.Item>
           <Form.Item name="displayNameEn" label="Tên hiển thị (Tiếng Anh)">
-            <Input placeholder="Restaurant Table 05" />
+            <Input placeholder="Table V15 · Walk-in Guest" />
           </Form.Item>
         </Form>
       </Modal>

@@ -34,6 +34,7 @@ const DashboardPage = lazyWithRetry(() => import('./pages/DashboardPage').then((
 const OperationsPage = lazyWithRetry(() => import('./pages/OperationsPage').then((m) => ({ default: m.OperationsPage })));
 const ReservationsPage = lazyWithRetry(() => import('./pages/ReservationsPage').then((m) => ({ default: m.ReservationsPage })));
 const RoomsPage = lazyWithRetry(() => import('./pages/RoomsPage').then((m) => ({ default: m.RoomsPage })));
+const TablesPage = lazyWithRetry(() => import('./pages/TablesPage').then((m) => ({ default: m.TablesPage })));
 const ServicesPage = lazyWithRetry(() => import('./pages/ServicesPage').then((m) => ({ default: m.ServicesPage })));
 const QrStudioPage = lazyWithRetry(() => import('./pages/QrStudioPage').then((m) => ({ default: m.QrStudioPage })));
 const FinancePage = lazyWithRetry(() => import('./pages/FinancePage').then((m) => ({ default: m.FinancePage })));
@@ -185,6 +186,14 @@ const AdminAppContent: React.FC = () => {
                           element={
                             <RoleGuard feature="rooms">
                               <RoomsPage />
+                            </RoleGuard>
+                          }
+                        />
+                        <Route
+                          path="tables"
+                          element={
+                            <RoleGuard feature="tables">
+                              <TablesPage />
                             </RoleGuard>
                           }
                         />

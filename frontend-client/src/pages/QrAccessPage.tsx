@@ -82,7 +82,8 @@ export const QrAccessPage: React.FC = () => {
 
   const demoQrPath = data?.demoRoom?.qrPath || '/h/hotelix/q/htx_dl_305_deluxe';
   const lobbyQrPath = data?.lobbyQr?.qrPath || '/h/hotelix/q/htx_dl_lobby_qr01';
-  const tableQrPath = data?.restaurantTables?.[0]?.qrPath || '/h/hotelix/q/htx_dl_table_01';
+  const walkInTable = data?.restaurantTables?.find((tb) => tb.tableGroup === 'walk_in');
+  const tableQrPath = walkInTable?.qrPath || '/h/hotelix/q/htx_dl_table_01';
   const isEn = i18n.language.startsWith('en');
 
   return (

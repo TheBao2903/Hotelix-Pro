@@ -12,6 +12,7 @@ class ServiceRequestService extends BaseService
 
     public function adminList(int $hotelId, array $user, array $filters = []): array
     {
+        (new \App\Modules\Room\Services\RestaurantTableService($this->db))->releaseExpiredHolds($hotelId);
         $page = max(1, (int) ($filters['page'] ?? 1));
         $pageSize = min(100, max(5, (int) ($filters['page_size'] ?? 15)));
         $userRoles = AuthService::rolesForUser($user);
@@ -20,9 +21,11 @@ class ServiceRequestService extends BaseService
         $forcedDept = (!$canViewAll && count($allowedDepts) === 1) ? $allowedDepts[0] : null;
 
         $builder = $this->db->table('service_requests sr')
-            ->select('sr.*, r.room_number, r.display_name_vi, r.display_name_en, u.full_name AS assignee_name')
+            ->select('sr.*, r.room_number, r.display_name_vi, r.display_name_en, u.full_name AS assignee_name, rt.table_code AS rt_table_code, rt.table_group AS rt_table_group, ds.status AS ds_status, ds.hold_expires_at AS ds_hold_expires_at, ds.session_code AS ds_session_code')
             ->join('hotel_rooms r', 'r.id = sr.room_id', 'left')
             ->join('users u', 'u.id = sr.assigned_to', 'left')
+            ->join('restaurant_tables rt', 'rt.id = sr.dining_table_id', 'left')
+            ->join('dining_sessions ds', 'ds.id = sr.dining_session_id', 'left')
             ->where('sr.hotel_id', $hotelId);
 
         if (!$canViewAll) {
@@ -92,9 +95,11 @@ class ServiceRequestService extends BaseService
     public function getDetail(int $hotelId, int $requestId): array
     {
         $row = $this->db->table('service_requests sr')
-            ->select('sr.*, r.room_number, r.display_name_vi, r.display_name_en, u.full_name AS assignee_name')
+            ->select('sr.*, r.room_number, r.display_name_vi, r.display_name_en, u.full_name AS assignee_name, rt.table_code AS rt_table_code, rt.table_group AS rt_table_group, ds.status AS ds_status, ds.hold_expires_at AS ds_hold_expires_at, ds.session_code AS ds_session_code')
             ->join('hotel_rooms r', 'r.id = sr.room_id', 'left')
             ->join('users u', 'u.id = sr.assigned_to', 'left')
+            ->join('restaurant_tables rt', 'rt.id = sr.dining_table_id', 'left')
+            ->join('dining_sessions ds', 'ds.id = sr.dining_session_id', 'left')
             ->where('sr.hotel_id', $hotelId)
             ->where('sr.id', $requestId)
             ->get()
@@ -185,6 +190,13 @@ class ServiceRequestService extends BaseService
 
             $this->db->table('service_requests')->where('id', $requestId)->update($update);
 
+            if ($nextStatus === 'completed' && $req['department_code'] === 'housekeeping' && !empty($req['dining_table_id'])) {
+                (new \App\Modules\Room\Services\RestaurantTableService($this->db))->onHousekeepingCompleted($hotelId, (int) $req['dining_table_id']);
+            }
+            if ($nextStatus === 'cancelled' && !empty($req['dining_session_id'])) {
+                (new \App\Modules\Room\Services\RestaurantTableService($this->db))->recalculateSession($hotelId, (int) $req['dining_session_id'], true);
+            }
+
             $this->db->table('service_request_logs')->insert([
                 'hotel_id' => $hotelId,
                 'request_id' => $requestId,
@@ -247,6 +259,10 @@ class ServiceRequestService extends BaseService
                 'payment_status' => 'paid',
                 'updated_at' => $now,
             ]);
+
+            if (!empty($req['dining_session_id'])) {
+                (new \App\Modules\Room\Services\RestaurantTableService($this->db))->onRequestPaid($hotelId, $requestId);
+            }
 
             $this->db->table('payments')->insert([
                 'hotel_id' => $hotelId,
@@ -435,6 +451,14 @@ class ServiceRequestService extends BaseService
                 'roomDisplayVi' => $r['display_name_vi'] ?? '',
                 'roomDisplayEn' => $r['display_name_en'] ?? '',
                 'stayId' => $r['stay_id'] ? (int) $r['stay_id'] : null,
+                'diningTableId' => !empty($r['dining_table_id']) ? (int) $r['dining_table_id'] : null,
+                'diningSessionId' => !empty($r['dining_session_id']) ? (int) $r['dining_session_id'] : null,
+                'tableCode' => $r['rt_table_code'] ?? ($r['table_code_snapshot'] ?? null),
+                'tableGroup' => $r['rt_table_group'] ?? null,
+                'servingMode' => $r['serving_mode'] ?? 'other',
+                'diningSessionCode' => $r['ds_session_code'] ?? null,
+                'diningSessionStatus' => $r['ds_status'] ?? null,
+                'holdExpiresAt' => $r['ds_hold_expires_at'] ?? null,
                 'departmentCode' => $r['department_code'],
                 'requestType' => $r['request_type'],
                 'status' => $r['status'],

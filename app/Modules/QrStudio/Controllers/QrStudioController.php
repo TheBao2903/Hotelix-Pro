@@ -8,6 +8,8 @@ use CodeIgniter\HTTP\ResponseInterface;
 
 class QrStudioController extends BaseController
 {
+    private const RESTAURANT_ZONE_ID = -100;
+
     public function index(): ResponseInterface
     {
         $hotelId = $this->getCurrentHotelId();
@@ -16,67 +18,121 @@ class QrStudioController extends BaseController
         $settings = $tenantService->getSettingsMap($hotelId, false);
         $db = db_connect();
 
-        $builder = $db->table('hotel_rooms r')
-            ->select('r.*, z.name_vi AS zone_name_vi, z.floor_number, rt.name_vi AS room_type_name')
-            ->join('hotel_zones z', 'z.id = r.zone_id', 'left')
-            ->join('room_types rt', 'rt.id = r.room_type_id', 'left')
-            ->where('r.hotel_id', $hotelId)
-            ->where('r.is_active', 1);
-
-        $zoneId = trim((string) ($this->request->getGet('zone_id') ?? ''));
-        if ($zoneId !== '' && $zoneId !== 'all') {
-            $builder->where('r.zone_id', (int) $zoneId);
-        }
-
+        $zoneFilter = trim((string) ($this->request->getGet('zone_id') ?? ''));
         $q = trim((string) ($this->request->getGet('q') ?? ''));
-        if ($q !== '') {
-            $builder->groupStart()
-                ->like('r.room_number', $q)
-                ->orLike('r.display_name_vi', $q)
-                ->orLike('r.qr_token', $q)
-                ->groupEnd();
-        }
-
-        $rows = $builder->orderBy('z.sort_order', 'ASC')->orderBy('r.room_number', 'ASC')->get()->getResultArray();
-
-        $activeStays = $db->table('room_stays')
-            ->where('hotel_id', $hotelId)
-            ->where('status', 'active')
-            ->get()
-            ->getResultArray();
-        $stayMap = [];
-        foreach ($activeStays as $s) {
-            $stayMap[(int) $s['room_id']] = $s;
-        }
 
         $hotelSlug = $hotel['slug'] ?? 'hotelix';
         $baseClientUrl = rtrim((string) base_url('client/'), '/');
+        $items = [];
 
-        $items = array_map(static function (array $r) use ($stayMap, $hotelSlug, $baseClientUrl): array {
-            $roomId = (int) $r['id'];
-            $stay = $stayMap[$roomId] ?? null;
-            $qrPath = "/h/{$hotelSlug}/q/{$r['qr_token']}";
-            $fallbackType = $r['location_type'] === 'restaurant_table'
-                ? 'Bàn nhà hàng (Khách vãng lai & Lưu trú)'
-                : ($r['room_number'] === 'LOBBY' ? 'Quầy Tự Đặt Phòng & Check-in QR' : 'Khu vực chung');
-            return [
-                'id' => $roomId,
-                'roomNumber' => $r['room_number'],
-                'displayNameVi' => $r['display_name_vi'],
-                'displayNameEn' => $r['display_name_en'],
-                'locationType' => $r['location_type'],
-                'zoneId' => (int) $r['zone_id'],
-                'zoneName' => $r['zone_name_vi'] ?? '',
-                'roomTypeName' => $r['room_type_name'] ?? $fallbackType,
-                'qrToken' => $r['qr_token'],
-                'qrPath' => $qrPath,
-                'qrUrl' => $baseClientUrl . '/#' . $qrPath,
-                'isOccupied' => $stay !== null,
-                'activeGuestName' => $stay['guest_name'] ?? null,
-                'pinCode' => $stay['pin_code'] ?? null,
-                'doorPin' => $stay['door_pin'] ?? null,
-            ];
-        }, $rows);
+        $includeRooms = $zoneFilter === '' || $zoneFilter === 'all' || (int) $zoneFilter !== self::RESTAURANT_ZONE_ID;
+        $includeTables = $zoneFilter === '' || $zoneFilter === 'all' || (int) $zoneFilter === self::RESTAURANT_ZONE_ID;
+
+        if ($includeRooms) {
+            $builder = $db->table('hotel_rooms r')
+                ->select('r.*, z.name_vi AS zone_name_vi, z.floor_number, rt.name_vi AS room_type_name')
+                ->join('hotel_zones z', 'z.id = r.zone_id', 'left')
+                ->join('room_types rt', 'rt.id = r.room_type_id', 'left')
+                ->where('r.hotel_id', $hotelId)
+                ->where('r.location_type !=', 'restaurant_table')
+                ->where('r.is_active', 1);
+
+            if ($zoneFilter !== '' && $zoneFilter !== 'all') {
+                $builder->where('r.zone_id', (int) $zoneFilter);
+            }
+            if ($q !== '') {
+                $builder->groupStart()
+                    ->like('r.room_number', $q)
+                    ->orLike('r.display_name_vi', $q)
+                    ->orLike('r.qr_token', $q)
+                    ->groupEnd();
+            }
+
+            $rows = $builder->orderBy('z.sort_order', 'ASC')->orderBy('r.room_number', 'ASC')->get()->getResultArray();
+
+            $activeStays = $db->table('room_stays')
+                ->where('hotel_id', $hotelId)
+                ->where('status', 'active')
+                ->get()
+                ->getResultArray();
+            $stayMap = [];
+            foreach ($activeStays as $s) {
+                $stayMap[(int) $s['room_id']] = $s;
+            }
+
+            foreach ($rows as $r) {
+                $roomId = (int) $r['id'];
+                $stay = $stayMap[$roomId] ?? null;
+                $qrPath = "/h/{$hotelSlug}/q/{$r['qr_token']}";
+                $fallbackType = $r['room_number'] === 'LOBBY'
+                    ? 'Quầy Tự Đặt Phòng & Check-in QR'
+                    : ($r['room_number'] === 'RESTAURANT' ? 'Điểm Quét Nhà Hàng & Xếp Bàn' : 'Khu vực chung');
+                $items[] = [
+                    'id' => $roomId,
+                    'entityKey' => 'room_' . $roomId,
+                    'entityType' => 'room',
+                    'tableId' => null,
+                    'tableGroup' => null,
+                    'roomNumber' => $r['room_number'],
+                    'displayNameVi' => $r['display_name_vi'],
+                    'displayNameEn' => $r['display_name_en'],
+                    'locationType' => $r['location_type'],
+                    'zoneId' => (int) $r['zone_id'],
+                    'zoneName' => $r['zone_name_vi'] ?? '',
+                    'roomTypeName' => $r['room_type_name'] ?? $fallbackType,
+                    'qrToken' => $r['qr_token'],
+                    'qrPath' => $qrPath,
+                    'qrUrl' => $baseClientUrl . '/#' . $qrPath,
+                    'isOccupied' => $stay !== null,
+                    'activeGuestName' => $stay['guest_name'] ?? null,
+                    'pinCode' => $stay['pin_code'] ?? null,
+                    'doorPin' => $stay['door_pin'] ?? null,
+                ];
+            }
+        }
+
+        if ($includeTables) {
+            $tbBuilder = $db->table('restaurant_tables')
+                ->where('hotel_id', $hotelId)
+                ->where('is_active', 1);
+            if ($q !== '') {
+                $tbBuilder->groupStart()
+                    ->like('table_code', $q)
+                    ->orLike('display_name_vi', $q)
+                    ->orLike('qr_token', $q)
+                    ->groupEnd();
+            }
+            $tableRows = $tbBuilder->orderBy('sort_order', 'ASC')->get()->getResultArray();
+
+            foreach ($tableRows as $tb) {
+                $tid = (int) $tb['id'];
+                $qrPath = "/h/{$hotelSlug}/q/{$tb['qr_token']}";
+                $groupLabel = $tb['table_group'] === 'in_house'
+                    ? "Bàn Khách lưu trú · {$tb['capacity']} ghế"
+                    : "Bàn Khách vãng lai · {$tb['capacity']} ghế";
+                $items[] = [
+                    'id' => 100000 + $tid,
+                    'entityKey' => 'table_' . $tid,
+                    'entityType' => 'restaurant_table',
+                    'tableId' => $tid,
+                    'tableGroup' => $tb['table_group'],
+                    'roomNumber' => $tb['table_code'],
+                    'displayNameVi' => $tb['display_name_vi'],
+                    'displayNameEn' => $tb['display_name_en'],
+                    'locationType' => 'restaurant_table',
+                    'zoneId' => self::RESTAURANT_ZONE_ID,
+                    'zoneName' => 'Nhà hàng (34 Bàn)',
+                    'roomTypeName' => $groupLabel,
+                    'qrToken' => $tb['qr_token'],
+                    'qrPath' => $qrPath,
+                    'qrUrl' => $baseClientUrl . '/#' . $qrPath,
+                    'isOccupied' => in_array($tb['table_status'], ['reserved', 'occupied'], true),
+                    'activeGuestName' => null,
+                    'pinCode' => null,
+                    'doorPin' => null,
+                ];
+            }
+        }
 
         $zoneRows = $db->table('hotel_zones')
             ->select('id, name_vi, floor_number')
@@ -91,6 +147,12 @@ class QrStudioController extends BaseController
             'floorNumber' => isset($z['floor_number']) ? (int) $z['floor_number'] : null,
         ], $zoneRows);
 
+        $zones[] = [
+            'id' => self::RESTAURANT_ZONE_ID,
+            'name' => 'Nhà hàng (Bàn ăn K01–K20 & V01–V14)',
+            'floorNumber' => null,
+        ];
+
         return $this->respondSuccess([
             'hotel' => [
                 'name' => $hotel['name'] ?? 'Hotelix Đà Lạt',
@@ -102,7 +164,7 @@ class QrStudioController extends BaseController
             ],
             'zones' => $zones,
             'items' => $items,
-        ], 'Lấy danh sách mã QR phòng và khu vực thành công.');
+        ], 'Lấy danh sách mã QR phòng, khu vực và 34 bàn ăn thành công.');
     }
 
     public function rotate($roomId = null): ResponseInterface
@@ -160,18 +222,54 @@ class QrStudioController extends BaseController
         $locationType = in_array($input['locationType'] ?? '', ['room', 'common_area', 'restaurant_table'], true) ? $input['locationType'] : 'room';
         $roomTypeId = !empty($input['roomTypeId']) ? (int) $input['roomTypeId'] : null;
 
+        $db = db_connect();
+        $now = date('Y-m-d H:i:s');
+
+        if ($locationType === 'restaurant_table') {
+            if ($roomNumber === '' || $displayNameVi === '') {
+                return $this->respondError('Vui lòng nhập mã bàn (VD: V15) và tên hiển thị.', 422);
+            }
+            if ($db->table('restaurant_tables')->where('hotel_id', $hotelId)->where('table_code', $roomNumber)->countAllResults() > 0) {
+                return $this->respondError("Mã bàn '{$roomNumber}' đã tồn tại.", 422);
+            }
+            $tableGroup = ($input['tableGroup'] ?? '') === 'in_house' ? 'in_house' : 'walk_in';
+            $capacity = max(2, min(12, (int) ($input['capacity'] ?? 4)));
+            $safeCode = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $roomNumber));
+            $qrToken = 'htx_tbl_' . $safeCode . '_' . bin2hex(random_bytes(3));
+            $maxSort = (int) ($db->table('restaurant_tables')->selectMax('sort_order', 'm')->where('hotel_id', $hotelId)->get()->getRowArray()['m'] ?? 34);
+
+            $db->table('restaurant_tables')->insert([
+                'hotel_id' => $hotelId,
+                'table_code' => $roomNumber,
+                'display_name_vi' => $displayNameVi,
+                'display_name_en' => $displayNameEn,
+                'table_group' => $tableGroup,
+                'capacity' => $capacity,
+                'qr_token' => $qrToken,
+                'table_status' => 'available',
+                'sort_order' => $maxSort + 1,
+                'is_active' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            return $this->respondSuccess([
+                'id' => (int) $db->insertID(),
+                'tableCode' => $roomNumber,
+                'qrToken' => $qrToken,
+            ], 'Đã tạo bàn nhà hàng & mã QR mới thành công.', 201);
+        }
+
         if ($roomNumber === '' || $displayNameVi === '' || $zoneId <= 0) {
             return $this->respondError('Vui lòng nhập đầy đủ mã phòng/khu vực, tên hiển thị và tầng.', 422);
         }
 
-        $db = db_connect();
         if ($db->table('hotel_rooms')->where('hotel_id', $hotelId)->where('room_number', $roomNumber)->countAllResults() > 0) {
             return $this->respondError("Mã vị trí '{$roomNumber}' đã tồn tại.", 422);
         }
 
         $safeRoom = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $roomNumber));
         $qrToken = 'htx_' . $safeRoom . '_' . bin2hex(random_bytes(4));
-        $now = date('Y-m-d H:i:s');
 
         $db->table('hotel_rooms')->insert([
             'hotel_id' => $hotelId,

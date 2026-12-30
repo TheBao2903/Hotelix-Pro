@@ -61,6 +61,22 @@ export const adminApi = {
     }),
   regeneratePin: (stayId: number) => api<any>(`/admin/stays/${stayId}/regenerate-pin`, { method: 'POST' }),
 
+  listTables: (params: Record<string, any> = {}) => api<any>(`/admin/tables${toQuery(params)}`),
+  getTableDetail: (id: number) => api<any>(`/admin/tables/${id}`),
+  seatTable: (id: number) => api<any>(`/admin/tables/${id}/seat`, { method: 'POST', body: JSON.stringify({}) }),
+  openTableSession: (id: number, payload: Record<string, any>) =>
+    api<any>(`/admin/tables/${id}/open`, { method: 'POST', body: JSON.stringify(payload) }),
+  transferTable: (id: number, toTableId: number) =>
+    api<any>(`/admin/tables/${id}/transfer`, { method: 'POST', body: JSON.stringify({ toTableId }) }),
+  settleTable: (id: number, paymentMethod: string, note = '') =>
+    api<any>(`/admin/tables/${id}/settle`, { method: 'POST', body: JSON.stringify({ paymentMethod, note }) }),
+  markTableCleaned: (id: number) => api<any>(`/admin/tables/${id}/cleaned`, { method: 'POST', body: JSON.stringify({}) }),
+  cancelTableSession: (id: number, reason = '') =>
+    api<any>(`/admin/tables/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  rotateTableQr: (id: number) => api<any>(`/admin/tables/${id}/rotate-qr`, { method: 'POST', body: JSON.stringify({}) }),
+  updateTableSecurity: (payload: Record<string, any>) =>
+    api<any>('/admin/tables/security', { method: 'PUT', body: JSON.stringify(payload) }),
+
   listReservations: (params: Record<string, any> = {}) => api<any>(`/admin/reservations${toQuery(params)}`),
   getReservationDetail: (id: number) => api<any>(`/admin/reservations/${id}`),
   updateReservationStatus: (id: number, payload: Record<string, any>) =>

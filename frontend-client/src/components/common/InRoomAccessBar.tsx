@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { QrCode, KeyRound, CalendarCheck2, LogOut, Sparkles, ArrowRight } from 'lucide-react';
+import { QrCode, KeyRound, CalendarCheck2, LogOut, Sparkles, ArrowRight, UtensilsCrossed } from 'lucide-react';
 import { useGuestSession } from '@/context/GuestSessionContext';
 import { useHotel } from '@/context/HotelContext';
 import { useToast } from '@/context/ToastContext';
@@ -181,12 +181,14 @@ interface ServiceActionModalProps {
   service: ServiceItem | null;
   onClose: () => void;
   onUnlockedAndAdd: (service: ServiceItem) => void;
+  onWalkInAdd?: (service: ServiceItem) => void;
 }
 
 export const ServiceActionModal: React.FC<ServiceActionModalProps> = ({
   service,
   onClose,
   onUnlockedAndAdd,
+  onWalkInAdd,
 }) => {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -291,6 +293,41 @@ export const ServiceActionModal: React.FC<ServiceActionModalProps> = ({
             {verifying ? t('common.loading') : t('qrAccess.openBtn')}
           </button>
         </form>
+
+        {!service.isFree && onWalkInAdd && (
+          <div className="rounded-lg border border-primary/35 bg-primary-tint/45 p-4 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <UtensilsCrossed className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-sm font-semibold text-on-surface">
+                  {i18n.language.startsWith('en')
+                    ? 'Walk-in Guest · Order & Auto-Assign Table'
+                    : 'Khách vãng lai · Đặt món & Tự xếp bàn ngay'}
+                </h3>
+                <p className="text-xs text-on-surface-muted mt-0.5">
+                  {i18n.language.startsWith('en')
+                    ? 'No room booking needed. Pick VietQR or 10-minute table hold & pay after dining.'
+                    : 'Không cần đặt phòng. Chọn trả trước VietQR hoặc giữ bàn 10 phút & thanh toán sau khi ăn.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onWalkInAdd(service);
+                onClose();
+              }}
+              className="w-full py-2.5 rounded-md bg-primary text-white text-sm font-semibold hover:bg-primary-hover inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <span>
+                {i18n.language.startsWith('en')
+                  ? 'Order Now as Walk-in Guest'
+                  : 'Đặt món ngay (Khách vãng lai)'}
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {!service.isFree && (
           <div className="rounded-lg border border-border-hairline bg-surface-card p-4 space-y-3">

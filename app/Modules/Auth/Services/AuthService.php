@@ -29,6 +29,7 @@ final class AuthService
         'operations',
         'reservations',
         'rooms',
+        'tables',
         'services',
         'qr_studio',
         'finance',
@@ -42,12 +43,12 @@ final class AuthService
         'super_admin' => self::ALL_FEATURES,
         'hotel_owner' => self::ALL_FEATURES,
         'manager' => self::ALL_FEATURES,
-        'front_desk' => ['dashboard', 'operations', 'reservations', 'rooms', 'services', 'qr_studio', 'finance', 'content'],
-        'housekeeping' => ['operations', 'rooms'],
-        'fnb' => ['operations', 'services'],
+        'front_desk' => ['dashboard', 'operations', 'reservations', 'rooms', 'tables', 'services', 'qr_studio', 'finance', 'content'],
+        'housekeeping' => ['operations', 'rooms', 'tables'],
+        'fnb' => ['operations', 'tables', 'services'],
         'maintenance' => ['operations', 'rooms'],
         'spa' => ['operations', 'services'],
-        'accounting' => ['dashboard', 'reservations', 'rooms', 'finance'],
+        'accounting' => ['dashboard', 'reservations', 'rooms', 'tables', 'finance'],
     ];
 
     public static function rolesForUser(array $user): array

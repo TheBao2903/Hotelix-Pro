@@ -7,6 +7,7 @@ import {
   CalendarDays,
   BedDouble,
   UtensilsCrossed,
+  Armchair,
   QrCode,
   Receipt,
   Gift,
@@ -51,6 +52,7 @@ const NAV_SECTIONS: NavSection[] = [
       { to: '/operations', label: 'Điều Phối Yêu Cầu', icon: ClipboardList, feature: 'operations' },
       { to: '/reservations', label: 'Đặt Phòng', icon: CalendarDays, feature: 'reservations' },
       { to: '/rooms', label: 'Phòng & Lưu Trú', icon: BedDouble, feature: 'rooms' },
+      { to: '/tables', label: 'Quản Lý Bàn Ăn', icon: Armchair, feature: 'tables' },
     ],
   },
   {
@@ -77,6 +79,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/operations': 'Điều Phối Yêu Cầu',
   '/reservations': 'Đặt Phòng',
   '/rooms': 'Phòng & Lưu Trú',
+  '/tables': 'Quản Lý Bàn Ăn',
   '/services': 'Dịch Vụ Nội Khu',
   '/qr-studio': 'QR Studio',
   '/finance': 'Tài Chính & Sổ Quỹ',
