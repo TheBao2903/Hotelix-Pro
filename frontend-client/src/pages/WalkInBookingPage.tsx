@@ -13,10 +13,13 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { hotelService } from '@/services/hotelService';
 import { useGuestSession } from '@/context/GuestSessionContext';
 import { useToast } from '@/context/ToastContext';
@@ -50,6 +53,8 @@ export const WalkInBookingPage: React.FC = () => {
   const [secondsLeft, setSecondsLeft] = useState(600);
   const [payingDemo, setPayingDemo] = useState(false);
   const [checkedInInfo, setCheckedInInfo] = useState<StayCredentials | null>(null);
+  const [showKioskQr, setShowKioskQr] = useState(false);
+  const walkInQrUrl = buildClientHashUrl('/walk-in');
 
   const loadVacant = useCallback(async () => {
     setLoading(true);
@@ -362,33 +367,110 @@ export const WalkInBookingPage: React.FC = () => {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6 animate-step">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link
-            to="/hub"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline mb-2"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{isEn ? 'Back to QR Mobile Hub' : 'Quay lại Trung tâm QR'}</span>
-          </Link>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-on-surface">
-            {isEn ? 'Walk-in Instant Room Booking' : 'Đặt phòng trống tại quầy (1 chạm)'}
-          </h1>
-          <p className="text-xs sm:text-sm text-on-surface-muted mt-1">
-            {isEn
-              ? 'Select a clean available room right now, pay via VietQR, and receive your Room Number + Door PIN instantly.'
-              : 'Chọn trực tiếp phòng đang trống & sạch, thanh toán VietQR 1 chạm và nhận ngay Số phòng + Mã PIN mở cửa không cần chờ lễ tân.'}
-          </p>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="space-y-3">
+          <div>
+            <Link
+              to="/hub"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline mb-2"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Back to QR Mobile Hub' : 'Quay lại Trung tâm QR'}</span>
+            </Link>
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-on-surface">
+              {isEn ? 'Walk-in Instant Room Booking' : 'Đặt phòng trống tại quầy (1 chạm)'}
+            </h1>
+            <p className="text-xs sm:text-sm text-on-surface-muted mt-1 max-w-xl">
+              {isEn
+                ? 'Select a clean available room right now, pay via VietQR, and receive your Room Number + Door PIN instantly.'
+                : 'Chọn trực tiếp phòng đang trống & sạch, thanh toán VietQR 1 chạm và nhận ngay Số phòng + Mã PIN mở cửa không cần chờ lễ tân.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={loadVacant}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border-hairline bg-surface-card text-xs font-semibold text-on-surface hover:border-primary/40"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>{isEn ? 'Refresh' : 'Làm mới phòng trống'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowKioskQr(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-primary/35 bg-primary-tint/60 text-xs font-semibold text-primary hover:bg-primary hover:text-white transition-colors"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Enlarge Kiosk QR' : 'Phóng to / Tải QR Standee'}</span>
+            </button>
+          </div>
         </div>
+
         <button
           type="button"
-          onClick={loadVacant}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border-hairline bg-surface-card text-xs font-semibold text-on-surface hover:border-primary/40"
+          onClick={() => setShowKioskQr(true)}
+          className="text-left rounded-2xl border border-primary/25 bg-surface-card p-3.5 shadow-sm hover:border-primary/60 transition-colors flex items-center gap-3.5 shrink-0 max-w-sm"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>{isEn ? 'Refresh' : 'Làm mới phòng trống'}</span>
+          <div className="rounded-xl bg-white p-2 border border-border-hairline shrink-0">
+            <QRCodeSVG value={walkInQrUrl} size={84} level="M" fgColor="#1B3B32" bgColor="#FFFFFF" />
+          </div>
+          <div className="space-y-1 min-w-0">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary-tint text-primary">
+              <Smartphone className="w-3 h-3" />
+              <span>{isEn ? 'Scan at Lobby' : 'QR quét tại sảnh'}</span>
+            </span>
+            <p className="text-xs font-semibold text-on-surface leading-snug">
+              {isEn ? 'Scan to open Walk-in Booking on phone' : 'Quét camera để mở thẳng màn đặt phòng trống'}
+            </p>
+            <p className="text-[11px] text-on-surface-muted leading-snug">
+              {isEn ? 'Tap to enlarge or download standee QR' : 'Bấm để phóng to hoặc tải ảnh in Standee đặt tại quầy'}
+            </p>
+          </div>
         </button>
       </div>
+
+      {showKioskQr && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowKioskQr(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-surface-card border border-border-hairline p-5 shadow-2xl space-y-4 animate-step"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-accent-ink">
+                  {isEn ? 'Walk-in Self-Booking QR Standee' : 'QR Standee Đặt Phòng Trống Tại Quầy'}
+                </p>
+                <h2 className="font-display text-lg font-semibold text-on-surface mt-0.5">
+                  {isEn ? 'Scan to Book Vacant Room (1 Tap)' : 'Quét QR đặt phòng trống & nhận PIN ngay'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowKioskQr(false)}
+                aria-label="Close"
+                className="p-1.5 rounded-lg text-on-surface-muted hover:text-on-surface hover:bg-surface"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <QrCodeCard
+              value={walkInQrUrl}
+              size={220}
+              subtitle={
+                isEn
+                  ? 'Guests scan this QR at the lobby desk to view clean vacant rooms, pay VietQR, and unlock their room immediately without visiting the homepage.'
+                  : 'Khách tới khách sạn chỉ cần đưa điện thoại quét mã QR này để vào thẳng danh sách phòng trống, thanh toán 1 chạm và nhận mã PIN mở cửa không cần truy cập web.'
+              }
+              codeText="WALK-IN · 1-TAP ROOM BOOKING"
+              downloadName="Hotelix-WalkIn-Room-Booking-QR"
+            />
+          </div>
+        </div>
+      )}
 
       <div className="rounded-xl bg-surface-card border border-border-hairline p-4 flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2">

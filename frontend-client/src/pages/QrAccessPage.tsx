@@ -393,13 +393,19 @@ export const QrAccessPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {[
             {
-              title: isEn ? 'Lobby Kiosk QR' : 'QR Sảnh & Quầy Tự Phục Vụ',
-              desc: isEn ? 'Walk-in room booking, Self Check-in & Hotel Hub' : 'Đặt phòng trống 1 chạm, Tự Check-in & tất cả dịch vụ',
+              title: isEn ? 'Walk-in Room Booking QR' : 'QR Đặt Phòng Trống Tại Quầy',
+              desc: isEn ? 'Scan at lobby to pick a vacant room, pay & get Door PIN directly' : 'Quét tại sảnh vào thẳng màn chọn phòng trống & nhận PIN cửa ngay',
+              path: '/walk-in',
+              badge: isEn ? 'WALK-IN BOOKING' : 'ĐẶT PHÒNG NGAY',
+            },
+            {
+              title: isEn ? 'Lobby Kiosk QR' : 'QR Sảnh & Trung Tâm Dịch Vụ',
+              desc: isEn ? 'Self Check-in, Wi-Fi & full hotel services in 1 scan' : 'Tự Check-in bằng QR, xem tiện ích & tất cả dịch vụ khách sạn',
               path: lobbyQrPath,
-              badge: 'LOBBY',
+              badge: 'LOBBY HUB',
             },
             {
               title: isEn ? 'Restaurant Table 01 QR' : 'QR Bàn Nhà Hàng 01',
